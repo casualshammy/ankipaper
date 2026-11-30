@@ -17,8 +17,9 @@ logger = logging.getLogger(__name__)
 
 _HOSTKEY_FILE = "hostkey.enc"
 _COLLECTION_FILE = "collection.anki21"
-_LAST_USN_FILE = "media.last_usn"
-_MEDIA_DIR_NAME = "collection.media"
+
+LAST_USN_FILE = "media.last_usn"
+MEDIA_DIR_NAME = "collection.media"
 
 T = TypeVar("T")
 
@@ -58,12 +59,12 @@ class AccountBase:
     def last_usn_path(self) -> Path:
         """Path to the ``media.last_usn`` file."""
 
-        return self.account_path / _LAST_USN_FILE
+        return self.account_path / LAST_USN_FILE
 
     def media_dir(self) -> Path:
         """Path to the media directory"""
 
-        return self.account_path / _MEDIA_DIR_NAME
+        return self.account_path / MEDIA_DIR_NAME
 
     def get_deck_collection_file_path(self) -> Path:
         """Path to the collection file on disk."""

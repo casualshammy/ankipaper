@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.config import Settings
 from app.storage.account import Account
+from app.storage.media import MediaStore, get_media_store
 from app.sync.client import (
     AuthExpiredError,
     SyncError,
@@ -496,7 +497,7 @@ def _start_media_sync_background(
             account=account,
             host_key=host_key,
             endpoint=endpoint,
-            data_dir=account.account_path,
+            store=get_media_store(settings, account.id),
             last_usn_path=account.last_usn_path(),
             settings=settings,
         )
@@ -507,7 +508,7 @@ async def _run_media_sync_background(
     account: Account,
     host_key: str,
     endpoint: str | None,
-    data_dir: Path,
+    store: MediaStore,
     last_usn_path: Path,
     settings: Settings,
 ) -> None:
@@ -541,7 +542,7 @@ async def _run_media_sync_background(
             sync_media_direct,
             host_key=host_key,
             endpoint=endpoint,
-            data_dir=data_dir,
+            store=store,
             last_usn_path=last_usn_path,
             progress_callback=_cb,
             max_file_bytes=settings.media_max_file_bytes,

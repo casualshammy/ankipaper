@@ -174,3 +174,15 @@ class MediaStore(abc.ABC):
 
     result = {name: self.delete(name) for name in names}
     return result
+
+  @abc.abstractmethod
+  def get_sha1_for_many(self, names: list[str]) -> dict[str, str | None]:
+    """Returns the SHA1 hash for each of the given media file names.
+
+    Args:
+      names: list of media file names.
+
+    Returns:
+      A dictionary mapping each name to its SHA1 hash, or ``None`` if the
+      file is missing or unreadable.
+    """

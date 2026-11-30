@@ -82,3 +82,34 @@ class LocalMediaStore(MediaStore):
     """Returns the ``/ms/`` path served by our media route."""
 
     return f"/ms/{name}"
+
+  def get_sha1_for_many(self, names: list[str]) -> dict[str, str | None]:
+    """Returns the SHA1 hash for each of the given media file names.
+
+    Args:
+      names: list of media file names.
+
+    Returns:
+      A dictionary mapping each name to its SHA1 hash, or ``None`` if the
+      file is missing or unreadable.
+    """
+
+    result: dict[str, str | None] = {}
+    for name in names:
+      target = safe_media_path(name, self._media_dir)
+      if target is None or not target.is_file():
+        result[name] = None
+        continue
+
+      try:
+        with target.open("rb") as f:
+          sha1 = hashlib.sha1()
+          while chunk := f.read(60*1024):
+            sha1.update(chunk)
+
+        result[name] = sha1.hexdigest()
+      except Exception as exc:
+        self._logger.exception(f"Failed to read media file {name!r}: {exc}")
+        result[name] = None
+        
+    return result

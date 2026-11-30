@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 from collections.abc import Sequence
@@ -102,6 +103,11 @@ class S3MediaStore(MediaStore):
       return False
 
     key = self.key_for(name)
+
+    sha1 = hashlib.sha1()
+    sha1.update(data)
+    sha1_digest = sha1.hexdigest()
+
     try:
       _get_s3_client().put_object(
         Bucket=self.bucket,
@@ -109,6 +115,7 @@ class S3MediaStore(MediaStore):
         Body=data,
         ContentType=content_type_for(name),
         CacheControl=f"private, max-age={self._settings.s3_url_ttl_seconds}",
+        Metadata={"sha1": sha1_digest},
       )
       return True
     except Exception as exc:
@@ -193,3 +200,54 @@ class S3MediaStore(MediaStore):
       Params={"Bucket": self.bucket, "Key": self.key_for(name)},
       ExpiresIn=self._settings.s3_url_ttl_seconds,
     )
+
+  def get_sha1_for_many(self, names: list[str]) -> dict[str, str | None]:
+    """Returns the SHA1 hash for each of the given media file names.
+
+    Args:
+      names: list of media file names.
+
+    Returns:
+      A dictionary mapping each name to its SHA1 hash, or ``None`` if the
+      file is missing or unreadable.
+    """
+
+    result: dict[str, str | None] = {}
+
+    # Implementation WIP
+    return result
+
+    # continuation_token: str | None = None
+
+    # while True:
+    #   if continuation_token is None:
+    #     response = _get_s3_client().list_objects_v2(
+    #       Bucket=self.bucket,
+    #       Prefix=f"{KEY_PREFIX}/{self._account_id}/",
+    #     )
+    #   else:
+    #     response = _get_s3_client().list_objects_v2(
+    #       Bucket=self.bucket,
+    #       Prefix=f"{KEY_PREFIX}/{self._account_id}/",
+    #       ContinuationToken=continuation_token,
+    #     )
+
+    #   objects = response.get("Contents", [])
+    #   continuation_token = response.get("NextContinuationToken")
+    #   is_truncated = response.get("IsTruncated", False)
+
+
+    #   for obj in objects:
+    #     obj_key = obj.get("Key")
+    #     if obj_key:
+    #       name = obj_key[len(f"{KEY_PREFIX}/{self._account_id}/"):]
+    #       if not name in names:
+    #         continue
+
+    #       obj_sha1_from_meta = obj.get("Metadata", {}).get("sha1")
+    #       result[name] = str(obj_sha1_from_meta) if obj_sha1_from_meta is not None else None
+
+    #   if not is_truncated or continuation_token is None:
+    #     break
+
+    # return result
