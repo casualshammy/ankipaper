@@ -540,6 +540,7 @@ async def _run_media_sync_background(
     try:
         await asyncio.to_thread(
             sync_media_direct,
+            account_id=account.id,
             host_key=host_key,
             endpoint=endpoint,
             store=store,

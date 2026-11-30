@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError
 
 from app.config import Settings
 from app.storage.media.base import (
@@ -242,7 +241,7 @@ class S3MediaStore(MediaStore):
 
     try:
       response = client.head_object(Bucket=self.bucket, Key=self.key_for(name))
-    except Exception as exc:
+    except Exception:
       return None
 
     sha1 = (response.get("Metadata") or {}).get("sha1")

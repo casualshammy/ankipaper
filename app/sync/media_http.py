@@ -22,8 +22,6 @@ from app.sync.media_protocol import (
 )
 from app.sync.state import SyncStatePhase
 
-logger = logging.getLogger(__name__)
-
 _MEDIA_CHANGES_BATCH = 1000
 
 
@@ -70,6 +68,7 @@ ProgressCallback = Callable[[SyncStatePhase, int, int, int], None]
 
 def sync_media_direct(
   *,
+  account_id: str,
   host_key: str,
   endpoint: str | None,
   store: MediaStore,
@@ -83,6 +82,8 @@ def sync_media_direct(
   base = normalize_endpoint(endpoint)
   session_key = make_session_key()
 
+  logger = logging.getLogger(f"{__name__}/{account_id}")
+
   logger.info("Media sync: endpoint=%s", base)
 
   server_usn = _begin_session(base, host_key, session_key)
@@ -90,6 +91,7 @@ def sync_media_direct(
 
   last_usn = _read_last_usn(last_usn_path)
   changes = _collect_changes(
+    logger,
     base, 
     host_key, 
     session_key, 
@@ -97,9 +99,10 @@ def sync_media_direct(
     server_usn,
     progress_callback,
   )
-  _emit_progress(progress_callback, "mediaChanges", server_usn, server_usn, 0)
+  _emit_progress(logger, progress_callback, "mediaChanges", server_usn, server_usn, 0)
 
   downloads = _download_all(
+    logger,
     base, 
     host_key, 
     session_key, 
@@ -156,6 +159,7 @@ def _read_last_usn(last_usn_path: Path) -> int:
 
 
 def _collect_changes(
+  logger: logging.Logger,
   base: str,
   host_key: str,
   session_key: str,
@@ -196,7 +200,7 @@ def _collect_changes(
     last_usn = int(changes[-1][1])
     logger.info(f"Media sync: {len(changes)} entries in this batch, next last_usn={last_usn} (total so far: {len(all_files)})")
 
-    _emit_progress(progress_callback, "mediaChanges", last_usn, max(last_usn, server_usn), 0)
+    _emit_progress(logger, progress_callback, "mediaChanges", last_usn, max(last_usn, server_usn), 0)
 
     if len(changes) < _MEDIA_CHANGES_BATCH:
       break
@@ -209,6 +213,7 @@ def _collect_changes(
 
 
 def _download_all(
+  logger: logging.Logger,
   base: str,
   host_key: str,
   session_key: str,
@@ -243,6 +248,7 @@ def _download_all(
 
     if not filtered.to_download:
       _emit_progress(
+        logger,
         progress_callback, 
         "downloadFiles",
         end_index, 
@@ -251,7 +257,7 @@ def _download_all(
       )
       continue
 
-    _log_batch_start(i, [p.fname for p in filtered.to_download], total_files)
+    _log_batch_start(logger, i, [p.fname for p in filtered.to_download], total_files)
     zip_bytes = _fetch_zip(
       base, 
       host_key, 
@@ -278,6 +284,7 @@ def _download_all(
         bytes_written += len(data)
 
     _emit_progress(
+      logger,
       progress_callback, 
       "downloadFiles",
       end_index, 
@@ -294,7 +301,11 @@ def _download_all(
   )
 
 
-def _log_batch_start(i: int, batch: list[str], total: int) -> None:
+def _log_batch_start(
+  logger: logging.Logger,
+  i: int, 
+  batch: list[str], 
+  total: int) -> None:
   """Logs the start of a download batch (with first-payload debug)."""
 
   logger.info(
@@ -368,6 +379,7 @@ def _filter_batch_by_stored_hash(
 
 
 def _emit_progress(
+  logger: logging.Logger,
   callback: ProgressCallback | None,
   phase: SyncStatePhase,
   current: int,
