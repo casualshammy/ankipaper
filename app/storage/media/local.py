@@ -1,0 +1,84 @@
+"""Local filesystem media storage backend."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+from pathlib import Path
+from stat import S_ISREG
+
+from app.storage.account import MEDIA_DIR_NAME
+from app.storage.media.base import MediaStore, MediaStoreError, safe_media_path
+from app.toolkit import ACCOUNTS_DIR
+
+
+class LocalMediaStore(MediaStore):
+  """Media storage backed by the local ``collection.media/`` directory.
+
+  Args:
+    account_id: sanitized account id; the media directory is
+      ``accounts/<account_id>/collection.media``.
+  """
+
+  _logger: logging.Logger
+  _media_dir: Path
+
+  def __init__(self, account_id: str) -> None:
+    self._logger = logging.getLogger(f"{__name__}/{account_id}")
+    self._media_dir = ACCOUNTS_DIR / account_id / MEDIA_DIR_NAME
+
+  def put(self, name: str, data: bytes) -> bool:
+    """Stores ``data`` under ``name`` inside the media directory.
+
+    Returns:
+      ``True`` if the file was written, ``False`` if the name was
+      rejected as unsafe.
+
+    Raises:
+      MediaStoreError: if the file could not be written.
+    """
+
+    target = safe_media_path(name, self._media_dir)
+    if target is None:
+      self._logger.warning(f"Skipping media file with unsafe filename: {name}")
+      return False
+
+    try:
+      target.parent.mkdir(parents=True, exist_ok=True)
+      target.write_bytes(data)
+      return True
+    except Exception as exc:
+      raise MediaStoreError(f"Failed to write media file {name!r}: {exc}") from exc
+
+
+  def delete(self, name: str) -> bool:
+    """Removes the local file stored under ``name``.
+
+    Returns:
+      ``True`` if the file is gone afterwards, ``False`` if the name
+      was rejected as unsafe.
+
+    Raises:
+      MediaStoreError: if the file could not be removed (permission
+        denied, file in use, etc.). The media sync fails then and
+        the deletion is retried on the next sync.
+    """
+
+    target = safe_media_path(name, self._media_dir)
+    if target is None:
+      self._logger.warning(f"Skipping media deletion with unsafe filename: {name}")
+      return False
+    
+    try:
+      target.unlink()
+      return True
+    except FileNotFoundError:
+      return True
+    except Exception as exc:
+      raise MediaStoreError(f"Failed to delete media file {name!r}: {exc}") from exc
+    
+
+  def url_for(self, name: str) -> str:
+    """Returns the ``/ms/`` path served by our media route."""
+
+    return f"/ms/{name}"

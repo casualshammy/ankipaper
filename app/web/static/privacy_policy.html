@@ -23,7 +23,7 @@
 <body>
 
 <h1>Privacy Policy</h1>
-<p class="updated">Last updated: 27 July 2026</p>
+<p class="updated">Last updated: 28 November 2026</p>
 
 <p>AnkiPaper (the "Service") is a public web application operated at <a href="https://ankipaper.study">https://ankipaper.study</a> that lets you review your own Anki flashcards through a browser on a e-ink readers. This policy explains what data the Service collects, how it uses it, and what choices you have.</p>
 <p>By using the Service you agree to the practices described below.</p>
@@ -33,7 +33,7 @@
 <h3>1.1 Account data</h3>
 <p>To sign in you provide your AnkiWeb username and password. They are sent over HTTPS to AnkiWeb exactly as the official Anki desktop client does, in order to obtain a long-lived token. Your password is not stored. We store the token, encrypted at rest with a Fernet key unique to this deployment.</p>
 <h3>1.2 Card data</h3>
-<p>After authentication we download and store your Anki collection (cards, notes, decks, review history) and the media files referenced by your cards (images, fonts). This data is required to render your cards in the browser.</p>
+<p>After authentication we download and store your Anki collection (cards, notes, decks, review history) and the media files referenced by your cards (images, fonts). This data is required to render your cards in the browser. Files are served to your browser through temporary signed links that are valid for a limited time. Anyone who obtains such a link can download the corresponding file while it remains valid, so please treat such a link as you would treat the file itself.</p>
 <h3>1.3 Technical data</h3>
 <p>The Service records standard HTTP access logs (timestamp, request path, response status, user agent, IP address).</p>
 <h3>1.4 Cookies</h3>
@@ -44,7 +44,7 @@
 <p>We use the data above only to operate the Service: authenticate you against AnkiWeb, sync your collection, display your cards in the Kindle browser, and protect the Service from abuse (rate limiting, brute-force login attempts). We do not profile users, build advertising audiences, or train machine-learning models on your data.</p>
 
 <h2>3. Where data is stored and who can access it</h2>
-<p>Your data lives on servers operated by the Service provider. Access is restricted to personnel who need it to maintain the Service. All stored card data and tokens are encrypted at rest. Backups, if any, are encrypted and retained for no more than 30 days.</p>
+<p>Your data lives on servers operated by the Service provider and in an object storage provider that stores media files solely on our instructions. Access is restricted to personnel who need it to maintain the Service. Tokens are encrypted at rest by the Service itself. Card data and media files rely on the encryption at rest provided by the storage infrastructure in use. Backups, if any, are encrypted and retained for no more than 30 days.</p>
 
 <h2>4. Third parties</h2>
 <p>The Service communicates with the following third parties on your behalf:</p>
@@ -64,7 +64,7 @@
 
 <h2>6. Data retention</h2>
 <ul>
-<li>Your account data, collection, and media are kept for as long as your account is active.</li>
+<li>Your account data, collection, and media are kept for as long as your account is active. This includes media files held in external object storage.</li>
 <li>Signing out does not delete your data; it only clears the cookie. After signing in again you get the same account back.</li>
 <li>HTTP access logs are retained for up to 180 days, then deleted or anonymized.</li>
 </ul>
@@ -78,7 +78,7 @@
 </ul>
 
 <h2>8. International transfers</h2>
-<p>The Service may be hosted in countries other than your own. Where required, we rely on Standard Contractual Clauses or equivalent mechanisms to protect your data in transit.</p>
+<p>The Service may be hosted in countries other than your own, and media files stored in external object storage may be held in a different jurisdiction than the rest of the Service. Where required, we rely on Standard Contractual Clauses or equivalent mechanisms to protect your data in transit.</p>
 
 <h2>9. Children</h2>
 <p>The Service is not directed at children under 13. We do not knowingly collect personal data from children. If you believe a child has signed up, contact us and we will delete the account.</p>
