@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app import __version__
+from app.config import get_settings
 from app.domain.scheduler import (
   AnswerOutcome,
   Rating,
@@ -34,6 +35,7 @@ from app.domain.scheduler import (
   undo_last_op,
 )
 from app.storage.account import Account
+from app.storage.media import MediaStore, get_media_store
 from app.sync.client import is_sync_required_or_throw
 from app.toolkit.account_toolkit import get_account_logger
 from app.web.csrf import require_csrf
@@ -103,9 +105,10 @@ async def study_spa_state_get(
 
   if account is None:
     return _unauth()
-  
+
   logger = get_account_logger(_common_logger, account.id)
-  payload = await _build_front_payload(account, deck_id, "", logger)
+  store = get_media_store(get_settings(), account.id)
+  payload = await _build_front_payload(account, deck_id, "", logger, store)
   return JSONResponse(payload.model_dump())
 
 
@@ -121,9 +124,10 @@ async def study_spa_reveal_post(
     return _unauth()
 
   logger = get_account_logger(_common_logger, account.id)
-  payload = await _build_back_payload(account, deck_id, card_id, "", logger, typed_answer)
+  store = get_media_store(get_settings(), account.id)
+  payload = await _build_back_payload(account, deck_id, card_id, "", logger, typed_answer, store=store)
   if payload is None:
-    payload = await _build_front_payload(account, deck_id, "", logger)
+    payload = await _build_front_payload(account, deck_id, "", logger, store)
 
   return JSONResponse(payload.model_dump())
 
@@ -138,8 +142,9 @@ async def study_spa_answer_post(
 ) -> JSONResponse:
   if account is None:
     return _unauth()
-  
+
   logger = get_account_logger(_common_logger, account.id)
+  store = get_media_store(get_settings(), account.id)
   outcome: AnswerOutcome = await account.run_extended(answer_card, card_id, rate, deck_id=deck_id)
   if outcome.stale:
     logger.info(
@@ -149,7 +154,7 @@ async def study_spa_answer_post(
         int(rate),
     )
 
-  payload = await _build_front_payload(account, deck_id, "", logger)
+  payload = await _build_front_payload(account, deck_id, "", logger, store)
   return JSONResponse(payload.model_dump())
 
 
@@ -161,10 +166,11 @@ async def study_spa_undo_post(
 ) -> JSONResponse:
   if account is None:
     return _unauth()
-  
+
   logger = get_account_logger(_common_logger, account.id)
+  store = get_media_store(get_settings(), account.id)
   await account.run(undo_last_op)
-  payload = await _build_front_payload(account, deck_id, "", logger)
+  payload = await _build_front_payload(account, deck_id, "", logger, store)
   return JSONResponse(payload.model_dump())
 
 
@@ -221,16 +227,17 @@ async def study_spa_delete_post(
 ) -> JSONResponse:
   if account is None:
     return _unauth()
-  
+
   logger = get_account_logger(_common_logger, account.id)
+  store = get_media_store(get_settings(), account.id)
   try:
     await account.run(delete_note_by_card, deck_id, card_id)
   except ValueError as exc:
     logger.warning("study_spa_delete: %s", exc)
     return _bad_request(str(exc))
-  
+
   logger.info("study_spa_delete: card_id=%s deck_id=%s deleted", card_id, deck_id)
-  payload = await _build_front_payload(account, deck_id, "", logger)
+  payload = await _build_front_payload(account, deck_id, "", logger, store)
   return JSONResponse(payload.model_dump())
 
 
@@ -297,13 +304,14 @@ async def _build_front_payload(
   deck_id: int,
   error_msg: str,
   logger: logging.Logger,
+  store: MediaStore,
 ) -> StudyStatePayload:
   """Front-phase payload: next due card or done."""
 
-  view = await account.run_extended(get_next_card, deck_id)
+  view = await account.run_extended(get_next_card, deck_id, store)
   if view is None:
     return await _build_done_payload(account, deck_id, logger)
-  
+
   breakdown = await account.run(get_deck_due_breakdown, deck_id)
   return StudyStatePayload.build(
     phase = "front",
@@ -325,11 +333,13 @@ async def _build_back_payload(
   error_msg: str,
   logger: logging.Logger,
   typed_answer: str = "",
+  *,
+  store: MediaStore,
 ) -> StudyStatePayload | None:
   """Back-phase payload; ``None`` if the card no longer exists."""
 
   intervals = await account.run(get_card_intervals, card_id)
-  view = await account.run(get_card_view, card_id, intervals, typed_answer)
+  view = await account.run(get_card_view, card_id, intervals, typed_answer, store=store)
   if view is None:
     return None
   

@@ -1,53 +1,55 @@
-"""Route for serving media files of the Anki collection.
-
-Anki embeds media file links in card HTML as relative ``src="filename"``.
-After rewriting to ``/ms/`` this route serves files from the
-``collection.media/`` directory of the account bound to the cookie.
-"""
+"""Route for serving media files of the Anki collection."""
 
 from __future__ import annotations
 
-import logging
-
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 
+from app.config import get_settings
 from app.storage.account import Account
-from app.sync.media_files import safe_media_path
+from app.storage.media import content_type_for, get_media_store, is_safe_media_name
+from app.storage.media.local import safe_media_path
 from app.web.deps import get_current_account
 
-logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.get("/ms/{filename:path}")
+@router.get("/ms/{filename:path}", response_model=None)
 async def serve_media(
-    filename: str,
-    account: Account = Depends(get_current_account),
-) -> FileResponse:
-    """Serves a media file from ``collection.media/`` of the current account.
+  filename: str,
+  account: Account = Depends(get_current_account),
+) -> Response:
+  """Serves a media file of the current account.
 
-    Args:
-        filename: relative path inside ``collection.media/`` (e.g. ``myimage.jpg``).
-        account: current account (from the cookie).
+  Raises:
+    HTTPException: 404 if the file is missing, 400 if the path escapes the media storage.
+  """
 
-    Raises:
-        HTTPException: 404 if the file is missing, 400 if the path escapes
-            ``collection.media/`` (NUL bytes, drive letters, ``..`` segments,
-            or symlink traversal).
-    """
+  if not is_safe_media_name(filename):
+    raise HTTPException(status_code=400, detail="Invalid path")
 
-    media_root = account.media_dir()
-    file_path = safe_media_path(filename, media_root)
-    if file_path is None:
-        raise HTTPException(status_code=400, detail="Invalid path")
+  settings = get_settings()
+  store = get_media_store(settings, account.id)
 
-    if not file_path.is_file():
-        raise HTTPException(status_code=404, detail="Media not found")
+  if settings.s3_enabled:
+    return RedirectResponse(
+      store.url_for(filename),
+      status_code=302,
+      headers={"Cache-Control": "private, no-store"}, # The signature is short-lived — the redirect must not be cached
+    )
 
-    return FileResponse(
-        file_path,
-        headers = {
-            "Cache-Control": "private, max-age=60", 
-            "Vary": "Cookie"
-        })
+  media_root = account.media_dir()
+  file_path = safe_media_path(filename, media_root)
+  if file_path is None:
+    raise HTTPException(status_code=400, detail="Invalid path")
+
+  if not file_path.is_file():
+    raise HTTPException(status_code=404, detail="Media not found")
+
+  return FileResponse(
+    file_path,
+    media_type=content_type_for(filename),
+    headers = {
+      "Cache-Control": "private, max-age=60",
+      "Vary": "Cookie"
+    })

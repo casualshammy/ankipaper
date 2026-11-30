@@ -8,7 +8,6 @@ not through direct SQL.
 from __future__ import annotations
 
 import logging
-import os
 import re
 import time
 from collections.abc import Iterable, Iterator
@@ -23,8 +22,10 @@ from anki.cards import CardId, CardType
 from anki.decks import DeckCollapseScope, DeckId
 from anki.errors import UndoEmpty
 
+from app.domain.card_html import sanitize_for_eink
 from app.domain.type_answer import resolve_type_placeholders
 from app.storage.account import Account
+from app.storage.media import MediaStore
 from app.toolkit import get_account_logger
 
 _common_logger = logging.getLogger(__name__)
@@ -41,13 +42,6 @@ _FLAG_LABELS: dict[int, str] = {
 # Card-type keys.
 _CARD_TYPE_FIELDS: tuple[Literal["new"], Literal["review"], Literal["relearning"], Literal["learning"]] = (
     "new", "review", "relearning", "learning")
-
-# Tags stripped from card HTML for e-ink rendering.
-_MEDIA_TAGS = ("audio", "video", "source", "iframe", "object", "embed", "canvas")
-
-# URL prefixes that we do NOT rewrite into ``/ms/...``.
-_ABSOLUTE_URL_PREFIXES = ("http://", "https://", "data:", "/ms/")
-
 
 _RATING_LABELS = {
     "AGAIN": "Again",
@@ -70,20 +64,6 @@ class Rating(IntEnum):
         return _RATING_LABELS[self.name]
 
 
-# Pre-compiled regexes for ``_sanitize_for_eink``. Module-level to avoid
-# recompiling on every card render.
-_RE_SCRIPT = re.compile(r"<script\b[^>]*>.*?</script>", re.DOTALL | re.IGNORECASE)
-_RE_MEDIA_PAIR = {
-    tag: re.compile(rf"<{tag}\b[^>]*>.*?</{tag}>", re.DOTALL | re.IGNORECASE)
-    for tag in _MEDIA_TAGS
-}
-_RE_MEDIA_SELF = {tag: re.compile(rf"<{tag}\b[^>]*/?>", re.IGNORECASE) for tag in _MEDIA_TAGS}
-_RE_ANKI_PLAYBACK = re.compile(r"\[anki:(?:play|pause):[^\]]*\]")
-_RE_SOUND = re.compile(r"\[sound:[^\]]*\]")
-_RE_IMG_SRC = re.compile(r'<img\b[^>]*\bsrc="(?P<src>[^"]+)"[^>]*>', re.IGNORECASE)
-_RE_LINK_HREF = re.compile(r'<link\b[^>]*\bhref="(?P<href>[^"]+)"[^>]*>', re.IGNORECASE)
-_RE_STYLE_BLOCK = re.compile(r"<style\b[^>]*>.*?</style>", re.DOTALL | re.IGNORECASE)
-_RE_STYLE_URL = re.compile(r"url\(\s*['\"]?(?P<url>[^'\")]+)['\"]?\s*\)", re.IGNORECASE)
 
 
 @dataclass(slots=True)
@@ -246,10 +226,6 @@ def _walk_deck_tree(nodes: Iterable) -> Iterator:
         yield from _walk_deck_tree(node.children)
 
 
-# A deck-tree read slower than this is logged with a breakdown.
-_SLOW_DECK_STATS_MS: float = 200.0
-
-
 def list_deck_stats(col: anki.collection.Collection) -> list[DeckStats]:
     """Returns the deck tree with statistics for every deck.
 
@@ -257,114 +233,10 @@ def list_deck_stats(col: anki.collection.Collection) -> list[DeckStats]:
     ``curDeck``. Selecting every deck before calling ``get_queued_cards``
     marked the collection as modified and caused ``sync_status`` to report
     pending changes immediately after a successful sync.
-
-    Anki performs its daily rollover inside ``deck_tree()``: the cards
-    buried on a previous day are restored with one UPDATE per card. That
-    work is O(buried cards) and happens once per Anki day, so on a slow
-    disk it turns the first page load of the day into a multi-second
-    request. It is done explicitly here to keep the two costs apart.
     """
 
-    t_rollover = time.monotonic()
-    _run_daily_rollover(col)
-    rollover_ms = (time.monotonic() - t_rollover) * 1000.0
-
-    t_tree = time.monotonic()
     tree = col._backend.deck_tree(now=int(time.time()))  # type: ignore[attr-defined]
-    tree_ms = (time.monotonic() - t_tree) * 1000.0
-
-    t_build = time.monotonic()
-    result = _build_deck_nodes(col, tree.children, "")
-    build_ms = (time.monotonic() - t_build) * 1000.0
-
-    if max(rollover_ms, tree_ms, build_ms) >= _SLOW_DECK_STATS_MS:
-        _log_slow_deck_stats(col, rollover_ms, tree_ms, build_ms)
-
-    return result
-
-
-def _run_daily_rollover(col: anki.collection.Collection) -> None:
-    """Performs Anki's daily rollover: unbury the cards buried yesterday.
-
-    ``col.sched.today`` maps to the ``SchedTimingToday`` backend call, which
-    restores every card buried on a previous day and stores the current day
-    in the ``lastUnburied`` config key. Afterwards ``deck_tree()`` finds
-    nothing left to do, so the cost is paid exactly once per Anki day.
-
-    The call is a no-op (a config lookup) when the rollover already
-    happened today.
-    """
-
-    try:
-        _ = col.sched.today
-    except Exception:  # pragma: no cover - diagnostics only
-        _common_logger.exception("daily rollover failed")
-
-
-def _log_slow_deck_stats(
-    col: anki.collection.Collection,
-    rollover_ms: float,
-    tree_ms: float,
-    build_ms: float,
-) -> None:
-    """Logs why the deck tree was slow.
-
-    ``rollover_ms`` is the daily unbury (one UPDATE per buried card),
-    ``tree_ms`` is the deck tree itself (a full scan of the ``cards`` table
-    for the due counts), ``build_nodes`` is the legacy per-deck lookup for
-    the collapsed flag.
-
-    ``deck_tree(now=0)`` skips the counts, so comparing it with
-    ``tree_ms`` separates "the scan is slow" from "the tree build is slow".
-    """
-
-    try:
-        cards = col.card_count()
-        notes = col.note_count()
-    except Exception:  # pragma: no cover - diagnostics only
-        cards = notes = -1
-
-    db_bytes = -1
-    try:
-        db_bytes = os.path.getsize(col.path)
-    except OSError:  # pragma: no cover - diagnostics only
-        pass
-
-    # The daily unbury restores every buried or suspended card with an
-    # individual UPDATE, so its cost is roughly proportional to this number
-    # - and it runs once per Anki day, which is why the first page load of
-    # the day is slow and every reload after it is instant.
-    buried = -1
-    buried_search_ms = -1.0
-    try:
-        t0 = time.monotonic()
-        buried = len(col.find_cards("is:buried"))
-        buried_search_ms = (time.monotonic() - t0) * 1000.0
-    except Exception:  # pragma: no cover - diagnostics only
-        _common_logger.exception("counting buried cards failed")
-
-    no_counts_ms = -1.0
-    try:
-        t0 = time.monotonic()
-        col._backend.deck_tree(now=0)  # type: ignore[attr-defined]
-        no_counts_ms = (time.monotonic() - t0) * 1000.0
-    except Exception:  # pragma: no cover - diagnostics only
-        _common_logger.exception("deck_tree(now=0) failed")
-
-    _common_logger.info(
-        "list_deck_stats slow: rollover=%.0fms deck_tree=%.0fms "
-        "deck_tree_without_counts=%.0fms build_nodes=%.0fms buried_search=%.0fms "
-        "cards=%s notes=%s buried=%s db=%.1fMB",
-        rollover_ms,
-        tree_ms,
-        no_counts_ms,
-        build_ms,
-        buried_search_ms,
-        cards,
-        notes,
-        buried,
-        db_bytes / 1024 / 1024 if db_bytes >= 0 else -1.0,
-    )
+    return _build_deck_nodes(col, tree.children, "")
 
 
 def _build_deck_nodes(
@@ -639,8 +511,16 @@ def get_next_card(
     account: Account,
     col: anki.collection.Collection,
     deck_id: int,
+    store: MediaStore,
 ) -> CardView | None:
-    """Returns the next due card in the deck, or None."""
+    """Returns the next due card in the deck, or None.
+
+    Args:
+        account: current account.
+        col: open collection.
+        deck_id: deck to take the queue from.
+        store: media storage backend providing the media URLs.
+    """
 
     log = get_account_logger(_common_logger, account.id)
 
@@ -672,7 +552,7 @@ def get_next_card(
         queued.learning_count,
         queued.review_count,
     )
-    return _load_card_view(col, int(head.card.id), intervals)
+    return _load_card_view(col, int(head.card.id), intervals, store=store)
 
 
 def get_card_intervals(col: anki.collection.Collection, card_id: int) -> CardIntervals | None:
@@ -696,6 +576,8 @@ def get_card_view(
     card_id: int,
     intervals: CardIntervals | None = None,
     typed_answer: str = "",
+    *,
+    store: MediaStore,
 ) -> CardView | None:
     """Returns the render view of a specific card, or None.
 
@@ -706,10 +588,11 @@ def get_card_view(
             front page.
         typed_answer: what the user typed into the "type in the answer"
             box of the question side (empty if the card has no such box).
+        store: media storage backend providing the media URLs.
     """
 
     try:
-        return _load_card_view(col, card_id, intervals, typed_answer)
+        return _load_card_view(col, card_id, intervals, typed_answer, store=store)
     except anki.errors.NotFoundError:
         return None
 
@@ -869,6 +752,8 @@ def _load_card_view(
     card_id: int,
     intervals: CardIntervals | None = None,
     typed_answer: str = "",
+    *,
+    store: MediaStore,
 ) -> CardView:
     """Builds a CardView for a card by id.
 
@@ -880,6 +765,7 @@ def _load_card_view(
             template will show ``"—"`` on the back page.
         typed_answer: what the user typed into the "type in the answer"
             box of the question side (empty if the card has no such box).
+        store: media storage backend providing the media URLs.
     """
 
     card = col.get_card(CardId(card_id))
@@ -898,8 +784,8 @@ def _load_card_view(
     return CardView(
         card_id=int(card_id),
         deck_id=card.did,
-        question_html=_sanitize_for_eink(question_html),
-        answer_html=_sanitize_for_eink(answer_html),
+        question_html=sanitize_for_eink(question_html, store),
+        answer_html=sanitize_for_eink(answer_html, store),
         is_cloze=notetype.get("type") == anki.collection.MODEL_CLOZE,
         note_type_name=str(notetype.get("name", "")),
         fields=_extract_fields(notetype, note),
@@ -1045,86 +931,3 @@ def _strip_html(text: str) -> str:
 
     cleaned = re.sub(r"<[^>]+>", "", text)
     return cleaned.replace("&nbsp;", " ").strip()
-
-
-def _is_absolute_url(url: str) -> bool:
-    """True if ``url`` already points outside the media dir or is a data URI."""
-
-    return url.startswith(_ABSOLUTE_URL_PREFIXES)
-
-
-def _rewrite_img_src(match: re.Match[str]) -> str:
-    """Rewrite ``<img src="name">`` → ``<img src="/ms/name">`` if relative."""
-
-    full = match.group(0)
-    src = match["src"]
-    if _is_absolute_url(src):
-        return full
-    return re.sub(r'src="[^"]*"', f'src="/ms/{src}"', full, count=1)
-
-
-def _rewrite_link_href(match: re.Match[str]) -> str:
-    """Rewrite ``<link href="name">`` → ``<link href="/ms/name">`` if relative."""
-
-    full = match.group(0)
-    href = match["href"]
-    if _is_absolute_url(href):
-        return full
-    return re.sub(r'href="[^"]*"', f'href="/ms/{href}"', full, count=1)
-
-
-def _rewrite_style_url(match: re.Match[str]) -> str:
-    """Rewrite ``url(name)`` inside ``<style>`` → ``url(/ms/name)`` if relative."""
-
-    url = match["url"]
-    if _is_absolute_url(url):
-        return match.group(0)
-    return f"url(/ms/{url})"
-
-
-def _sanitize_for_eink(html: str) -> str:
-    """Prepares card HTML for rendering on e-ink Kindle.
-
-    - Removes ``<script>`` (Kindle WebKit 1.x does not support JS and it is
-      a security hole).
-    - Removes ``<audio>``, ``<video>``, ``<source>``, ``<iframe>``,
-      ``<object>``, ``<embed>``, ``<canvas>`` — Kindle cannot play them.
-    - Removes Anki's audio/video playback markers (``[anki:play:a:0]``,
-      ``[anki:pause:a:0]``, ``[anki:play:v:0]``) and the legacy
-      ``[sound:filename.mp3]`` shorthand.
-    - Rewrites ``<img src="filename">`` → ``<img src="/ms/filename">``, so
-      that images are loaded through our media route
-      (``app/web/routes/media.py``). Anki stores files in
-      ``collection.media/`` next to ``collection.anki21``.
-    - Preserves ``<style>`` of the card template — without it the card
-      loses Anki's original styling. The blue ``color: blue`` issue for
-      cloze is handled by an ``!important`` override in ``eink.css``.
-    """
-
-    html = _RE_SCRIPT.sub("", html)
-
-    # Remove the whole tag with contents (Anki renders relearn_audio/[sound:...]
-    # as <audio>, video as <video>, etc.), then any self-closing variants.
-    for tag in _MEDIA_TAGS:
-        html = _RE_MEDIA_PAIR[tag].sub("", html)
-        html = _RE_MEDIA_SELF[tag].sub("", html)
-
-    # Strip Anki playback markers: [anki:play:a:0], [anki:pause:v:1] and the legacy [sound:foo.mp3].
-    html = _RE_ANKI_PLAYBACK.sub("", html)
-    html = _RE_SOUND.sub("", html)
-
-    # <img src="filename"> → <img src="/ms/filename">.
-    html = _RE_IMG_SRC.sub(_rewrite_img_src, html)
-
-    # <link href="filename.css"> → <link href="/ms/filename.css">. Anki
-    # embeds notetype styles via <link rel="stylesheet">.
-    html = _RE_LINK_HREF.sub(_rewrite_link_href, html)
-
-    # Inside <style>: url(filename.ttf) → url(/ms/filename.ttf). Anki
-    # embeds fonts via @font-face { src: url("_NotoSansJP.otf") }.
-    def _rewrite_style_block(match: re.Match[str]) -> str:
-        return _RE_STYLE_URL.sub(_rewrite_style_url, match.group(0))
-
-    html = _RE_STYLE_BLOCK.sub(_rewrite_style_block, html)
-
-    return html

@@ -17,6 +17,7 @@ from app import __version__
 from app.config import Settings, get_settings
 from app.metrics.collectors import AnkiPaperCollector
 from app.storage import get_account_store
+from app.storage.media.migration import reset_media_usn_if_storage_backend_changed
 from app.web.middlewares import AccessLogMiddleware, CacheControlMiddleware, MetricsMiddleware
 
 logging.basicConfig(
@@ -29,6 +30,19 @@ logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent
 
 
+def _warn_about_settings(settings: Settings) -> None:
+    """Warns when some critical settings might be insecure."""
+
+    if settings.s3_enabled and not settings.s3_endpoint_is_secure:
+        logger.warning(
+            "The S3 endpoint %r is not served over HTTPS — the signed media "
+            "URLs grant access to the media files, so they would travel in "
+            "cleartext. Use an https:// endpoint, or terminate TLS in front "
+            "of the object storage.",
+            settings.s3_endpoint,
+        )
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI application.
 
@@ -37,6 +51,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """
 
     settings = settings or get_settings()
+    _warn_about_settings(settings)
+    reset_media_usn_if_storage_backend_changed(settings)
 
     REGISTRY.register(AnkiPaperCollector())
 
