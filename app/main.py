@@ -17,8 +17,8 @@ from app import __version__
 from app.config import Settings, get_settings
 from app.metrics.collectors import AnkiPaperCollector
 from app.storage import get_account_store
-from app.web.middlewares import AccessLogMiddleware, CacheControlMiddleware, MetricsMiddleware
 from app.storage.media.migration import reset_media_usn_if_storage_backend_changed
+from app.web.middlewares import AccessLogMiddleware, CacheControlMiddleware, MetricsMiddleware
 
 logging.basicConfig(
     level=logging.INFO,

@@ -6,13 +6,13 @@ account is reset to 0.
 """
 
 from __future__ import annotations
-from app.config import Settings
 
 import contextlib
 import logging
 import os
 from pathlib import Path
 
+from app.config import Settings
 from app.storage.account import LAST_USN_FILE
 from app.storage.media.s3 import KEY_PREFIX
 from app.toolkit import ACCOUNTS_DIR, DATA_ROOT
@@ -102,7 +102,4 @@ def _reset_media_usn() -> None:
     if not usn_path.exists():
       continue
 
-    try:
-      usn_path.write_text("0", encoding="utf-8")
-    except OSError:
-      logger.exception(f"Failed to reset media USN: {usn_path}")
+    usn_path.write_text("0", encoding="utf-8")

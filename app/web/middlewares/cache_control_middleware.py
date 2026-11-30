@@ -13,10 +13,12 @@ class CacheControlMiddleware(BaseHTTPMiddleware):
       return response
 
     content_type = response.headers.get("Content-Type", "")
-    if ("text/html" not in content_type):
-      return response
+    if ("text/html" in content_type):
+      response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+      response.headers["Pragma"] = "no-cache"
+      response.headers["Expires"] = "0"
 
-    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-    response.headers["Pragma"] = "no-cache"
-    response.headers["Expires"] = "0"
+    if ("application/json" in content_type):
+      response.headers["Cache-Control"] = "private, no-store"
+
     return response

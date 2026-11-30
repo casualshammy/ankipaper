@@ -5,8 +5,8 @@ from app.storage.media.base import (
     MediaStoreError,
     content_type_for,
     is_safe_media_name,
-    get_media_store,
 )
+from app.storage.media.factory import get_media_store, media_store_put_many
 from app.storage.media.local import LocalMediaStore
 from app.storage.media.s3 import S3MediaStore
 
@@ -18,4 +18,5 @@ __all__ = [
     "content_type_for",
     "get_media_store",
     "is_safe_media_name",
+    "media_store_put_many",
 ]

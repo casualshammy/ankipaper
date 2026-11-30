@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from app.storage.media import MediaStore
+from app.storage.media.factory import media_store_put_many
 from app.sync.endpoints import normalize_endpoint
 from app.sync.media_files import is_supported, iter_zip_entries
 from app.sync.media_protocol import (
@@ -115,10 +116,14 @@ def sync_media_direct(
   last_usn_path.write_text(str(server_usn))
 
   logger.info(
-    f"Media sync complete: {len(downloads.downloaded)} files downloaded, {deletions.deleted} deleted, {changes.skipped_unsupported} unsupported "
+    f"Media sync complete: {len(downloads.downloaded)} files downloaded, "
+    f"{deletions.deleted} deleted, "
+    f"{changes.skipped_unsupported} unsupported, "
     f"skipped, {downloads.skipped_oversize} oversize skipped, "
-    f"{downloads.skipped_unsafe} unsafe-name skipped, {deletions.skipped_unsafe} unsafe-name deletions skipped, "
-    f"{downloads.bytes_written} bytes written, last_usn={server_usn}",
+    f"{downloads.skipped_unsafe} unsafe-name skipped, "
+    f"{deletions.skipped_unsafe} unsafe-name deletions skipped, "
+    f"{downloads.bytes_written} bytes written, "
+    f"last_usn={server_usn}",
   )
 
 
@@ -232,7 +237,9 @@ def _download_all(
     end_index = min(i + len(batch_with_sha), total_files)
     filtered = _filter_batch_by_stored_hash(batch_with_sha, store)
     skipped_existing += filtered.skipped_existing
-    logger.info(f"Media batch {i}-{end_index}/{total_files}: {len(filtered.to_download)} to download, {filtered.skipped_existing} already present")
+    logger.info(
+      f"Media batch {i}-{end_index}/{total_files}: {len(filtered.to_download)} to download, "
+      f"{filtered.skipped_existing} already present")
 
     if not filtered.to_download:
       _emit_progress(
@@ -260,8 +267,9 @@ def _download_all(
       entries.append((entry.name, entry.data))
 
     if entries:
+      put_results = media_store_put_many(store, dict(entries))
       for name, data in entries:
-        stored = store.put(name, data)
+        stored = put_results.get(name, False)
         if not stored:
           skipped_unsafe += 1
           continue

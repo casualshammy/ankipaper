@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import logging
 from pathlib import Path
-from stat import S_ISREG
 
 from app.storage.account import MEDIA_DIR_NAME
 from app.storage.media.base import MediaStore, MediaStoreError, safe_media_path

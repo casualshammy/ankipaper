@@ -11,9 +11,6 @@ import mimetypes
 from collections.abc import Sequence
 from pathlib import Path
 
-from app.config import Settings
-from app.storage.media import LocalMediaStore, S3MediaStore
-
 _CONTENT_TYPES: dict[str, str] = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -32,23 +29,6 @@ _DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
 class MediaStoreError(Exception):
   """Raised when a media storage backend fails an operation."""
-
-
-def get_media_store(settings: Settings, account_id: str) -> MediaStore:
-  """Returns the media storage backend to use for the given account.
-
-  Args:
-    settings: application settings; ``s3_enabled`` selects the backend.
-    account_id: sanitized account id.
-
-  Returns:
-    An :class:`S3MediaStore` when S3 storage is enabled, a :class:`LocalMediaStore` otherwise.
-  """
-
-  if settings.s3_enabled:
-    return S3MediaStore(settings, account_id)
-  
-  return LocalMediaStore(account_id)
 
 
 def safe_media_path(real_name: str, target_dir: Path) -> Path | None:

@@ -97,8 +97,40 @@ Settings are read from environment variables or `.env` using the `ANKIPAPER_` pr
 | `ANKIPAPER_METRICS_USERNAME` | `""` | HTTP Basic username required by the Prometheus scraper. Empty disables /metrics with HTTP 503. |
 | `ANKIPAPER_METRICS_PASSWORD` | `""` | HTTP Basic password required by the Prometheus scraper. Empty disables /metrics with HTTP 503. |
 | `ANKIPAPER_PUBLIC_URL` | `""` | Public origin (for example, `https://ankipaper.study`) used in canonical, Open Graph, and sitemap URLs. When empty, the origin is derived from the incoming request (requires `ANKIPAPER_TRUSTED_UPSTREAM_HTTPS_PROXY=true`). |
+| `ANKIPAPER_S3_ENABLED` | `false` | Store the collection media files in an S3-compatible object storage instead of the local directory. |
+| `ANKIPAPER_S3_ENDPOINT` | `""` | Base URL of the S3 service. Mandatory when S3 is enabled. Must be reachable from the user's browser. |
+| `ANKIPAPER_S3_ACCESS_KEY` | `""` | Access key id. Mandatory when S3 is enabled. |
+| `ANKIPAPER_S3_SECRET_KEY` | `""` | Secret key. Mandatory when S3 is enabled. |
+| `ANKIPAPER_S3_BUCKET` | `""` | Name of the private bucket. Mandatory when S3 is enabled. |
+| `ANKIPAPER_S3_REGION` | `us-east-1` | Region passed to the S3 client. |
+| `ANKIPAPER_S3_URL_TTL_SECONDS` | `3600` | Lifetime of a signed media URL. |
+| `ANKIPAPER_S3_ADDRESSING_STYLE` | `auto` | Bucket addressing in S3 requests: `auto`, `path` (`https://host/bucket/key`) or `virtual` (`https://bucket.host/key`). |
 
 Redis is required for protected login and sync operations. If Redis is unavailable, rate limiting fails closed: login returns an error and sync is blocked rather than running without protection.
+
+## Storing media files in S3
+
+By default the media files of every collection are stored on the local disk, in `data/accounts/<account_id>/collection.media/`. A deployment that runs out of disk space can move them into an S3-compatible object storage (AWS S3, MinIO, Ceph, …).
+
+Add the following to `.env`:
+
+```
+ANKIPAPER_S3_ENABLED=true
+ANKIPAPER_S3_ENDPOINT=https://s3.example.com
+ANKIPAPER_S3_ACCESS_KEY=...
+ANKIPAPER_S3_SECRET_KEY=...
+ANKIPAPER_S3_BUCKET=ankipaper-media
+```
+
+Requirements:
+
+- **The bucket must be private.** Files are downloaded by the browser through a short-lived signed URL (one hour by default) — never through a public link.
+- **Use an `https://` endpoint.** The signed URL is a bearer token: it grants access to the media file until it expires. Over plain HTTP both the file and the signature travel in cleartext. The application logs a warning when the endpoint is not HTTPS.
+- **`ANKIPAPER_S3_ENDPOINT` must be reachable from the user's browser**, not only from the container. The signed URL is handed out to the browser as-is, so an internal address (`http://minio:9000`) does not work unless the object storage is published under a public host name or a CDN is put in front of it.
+- **Configure bucket CORS for the application origin.** Fonts are loaded from the S3 endpoint and browsers block cross-origin font requests unless the bucket allows `GET` from the exact origin serving AnkiPaper.
+- The credentials need `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket. `s3:ListBucket` is not required.
+
+Switching the backend does **not** migrate the files: the local `collection.media` directories stay untouched, and the next synchronization re-downloads every file into the new backend.
 
 ## Reverse proxy and production notes
 

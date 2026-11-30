@@ -28,7 +28,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["mypy>=2.4.1", "ruff>=0.17.4", "types-psutil>=7.2.2", "types-boto3==1.44.12"]
+dev = ["mypy>=2.4.1", "ruff>=0.17.4", "types-psutil>=7.2.2", "types-boto3[s3]==1.44.12"]
 
 [tool.setuptools.packages.find]
 where = ["."]
