@@ -37,6 +37,8 @@ export function attachEvents(ctx: SpaCtx, actions: SpaActions): void {
       switch (a) {
         case 'show-answer':
           return actions.onReveal();
+        case 'reschedule':
+          return actions.onReschedule(Number(btn2.getAttribute('data-days')));
         case 'undo':
           return actions.onUndo();
         case 'mark':

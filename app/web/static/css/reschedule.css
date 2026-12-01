@@ -1,0 +1,30 @@
+#secondary-actions.secondary-back,
+#secondary-actions.secondary-back .actions-row:last-child {
+  padding-bottom: 0;
+}
+
+#secondary-actions.secondary-back .actions-row:last-child {
+  margin-bottom: 0;
+}
+
+.reschedule {
+  border: 2px solid #000000;
+  padding: 10px 12px;
+  margin: 8px 0 16px 0;
+}
+
+.reschedule-title {
+  font-weight: bold;
+  margin-bottom: 8px;
+}
+
+.reschedule-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reschedule-buttons .btn {
+  flex: 1 1 0;
+  min-width: 90px;
+}

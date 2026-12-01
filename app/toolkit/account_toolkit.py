@@ -1,4 +1,5 @@
 import logging
+from functools import lru_cache
 from logging import Logger
 from pathlib import Path
 
@@ -32,8 +33,14 @@ def sanitize_account_id_or_throw(username: str) -> str:
   
   return cleaned
 
-def get_account_logger(common_logger: Logger, account_id: str) -> Logger:
+def get_account_logger_from_logger(common_logger: Logger, account_id: str) -> Logger:
   """Returns a logger instance for the given account."""
 
-  logger_name = f"{common_logger.name} [{account_id}]"
+  return get_account_logger(common_logger.name, account_id)
+
+@lru_cache(maxsize=256)
+def get_account_logger(base_name: str, account_id: str) -> Logger:
+  """Returns a logger instance for the given account."""
+
+  logger_name = f"{base_name} [{account_id}]"
   return logging.getLogger(logger_name)

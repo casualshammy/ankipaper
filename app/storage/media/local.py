@@ -9,6 +9,7 @@ from pathlib import Path
 from app.storage.account import MEDIA_DIR_NAME
 from app.storage.media.base import MediaStore, MediaStoreError, safe_media_path
 from app.toolkit import ACCOUNTS_DIR
+from app.toolkit.account_toolkit import get_account_logger
 
 
 class LocalMediaStore(MediaStore):
@@ -23,7 +24,7 @@ class LocalMediaStore(MediaStore):
   _media_dir: Path
 
   def __init__(self, account_id: str) -> None:
-    self._logger = logging.getLogger(f"{__name__}/{account_id}")
+    self._logger = get_account_logger(__name__, account_id)
     self._media_dir = ACCOUNTS_DIR / account_id / MEDIA_DIR_NAME
 
   def put(self, name: str, data: bytes) -> bool:

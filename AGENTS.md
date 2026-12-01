@@ -189,8 +189,11 @@ app/
 │   │                          #   CardView/CardIntervals/DueBreakdown
 │   ├── card_html.py           # sanitize_for_eink — HTML карточки под e-ink
 │   │                          #   (ссылки на медиа через MediaStore), см. раздел 28
-│   └── type_answer.py         # resolve_type_placeholders — «type in the answer»
-│                              #   ({{type:Field}}), см. раздел 25
+│   ├── type_answer.py         # resolve_type_placeholders — «type in the answer»
+│   │                          #   ({{type:Field}}), см. раздел 25
+│   └── reschedule.py          # reschedule_card — перепланирование карточки
+│                              #   (set_due_date с суффиксом «!»), см. раздел 29
+
 ├── web/
 │   ├── csrf.py                # CSRF-токены (itsdangerous, salt="ankipaper-csrf")
 │   ├── deps.py                # get_session, get_current_account[_optional]
@@ -207,7 +210,7 @@ app/
 │   │   │                      #   GET /sync-status (индикатор «●»),
 │   │   │                      #   POST /deck/{id}/collapse (сворачивание дерева)
 │   │   ├── study_spa.py       # study-SPA: GET /deck/{id} (shell) +
-│   │   │                      #   /deck/{id}/state|reveal|answer|undo|mark|flag|delete|rebuild|empty,
+│   │   │                      #   /deck/{id}/state|reveal|answer|undo|mark|flag|delete|rebuild|empty|reschedule,
 │   │   │                      #   303-редиректы со старых /study и /spa
 │   │   ├── sync.py            # POST /sync, GET /sync/wait, /sync/conflict, /sync/full
 │   │   └── media.py           # GET /ms/{filename:path}
@@ -220,6 +223,7 @@ app/
 │   ├── static/
 │   │   ├── css/eink.css
 │   │   ├── css/decks.css       # дерево колод: скрытые строки + треугольник
+│   │   ├── css/reschedule.css  # блок «Reschedule» на back-странице, раздел 29
 │   │   └── js/
 │   │       ├── study_spa.js   # emitted IIFE bundle (esbuild, не править руками)
 │   │       ├── study_spa/     # TypeScript source modules (8 файлов, см. раздел 23)
@@ -1039,6 +1043,8 @@ Kindle WebKit 1.x терял память при серии full page reloads (�
 - `POST /deck/{id}/delete`   — удаление ноты (после подтверждения)
 - `POST /deck/{id}/rebuild`  — для filtered-колод
 - `POST /deck/{id}/empty`    — для filtered-колод
+- `POST /deck/{id}/reschedule` — перепланирование карточки, тело
+  `card_id` + `days` (7/30/60), см. раздел 29
 
 DTO лежат в `app/web/req_types/study_dto.py` (Pydantic `BaseModel`
 с `.build()`/`.for_done()`).
@@ -1080,8 +1086,10 @@ DTO лежат в `app/web/req_types/study_dto.py` (Pydantic `BaseModel`
   пересоздаваемых кнопках.
 - Все действия идентифицируются `data-action` атрибутом: `mark`,
   `flag`, `delete`, `rebuild`, `empty`, `undo`, `show-answer`,
-  `answer`, `cancel-delete`, `confirm-delete`.
+  `answer`, `cancel-delete`, `confirm-delete`, `reschedule`.
 - `data-rate` на кнопках `answer` несёт `1..4`.
+- `data-days` на кнопках `reschedule` несёт интервал в днях (7/30/60).
+
 - `withBusy(fn)` — re-entrancy guard: если `ctx.busy`, вызов
   игнорируется. `ctx.busy` снимается даже при ошибке (через
   `.then(..., e => { ctx.busy = false; throw e; })`).
@@ -1705,9 +1713,128 @@ skip-existing всё перекачивается и перезаливаетс�
   возвращают `False`).
 - **Не** забывать, что ошибка бэкенда (локального или S3) прерывает
   медиа-синк целиком (`media_failed`), а `media.last_usn` не продвигается —
-  следующий синк повторит незавершённое. Поэтому `MediaStore.delete`
+  следующий синк повторит незавершённый. Поэтому `MediaStore.delete`
   возвращает `False` **только** для небезопасного имени, а сбой
   удаления обязан бросать `MediaStoreError` — иначе файл будет забыт
   навсегда (счётчик таких пропусков печатается в итоговой строке лога
   медиа-синка).
+
+## 29. Reschedule: перепланирование карточки
+
+На back-странице ревью в самом низу показывается блок «Reschedule» с
+кнопками «7 days», «30 days», «60 days». Нажатие явно задаёт карточке
+интервал через встроенный механизм Anki («Set Due Date» с суффиксом
+`!`), карточка уходит из текущей очереди, пользователю показывается
+следующая карточка. Спека: `docs/tech-specs/AP-7/AP-7.md`.
+
+### Доменный слой
+
+`app/domain/reschedule.py` (отдельный модуль — `app/domain/scheduler.py`
+уже на пределе лимита в 500 строк):
+
+- `RESCHEDULE_DAYS: tuple[int, ...] = (7, 30, 60)` — whitelist
+  интервалов, которые сервер принимает;
+- `reschedule_card(col, card_id, days)` — валидирует `days` по
+  whitelist'у (`ValueError: unsupported interval: …`), проверяет
+  существование карточки через `get_card_or_raise` (`ValueError:
+  card not found: …`) и вызывает
+  `col.sched.set_due_date([CardId(card_id)], f"{days}!")`.
+
+Смысл суффикса `!` (`force_reset`) — «сбросить интервал карточки на
+указанное число дней». Это ровно семантика диалога «Set Due Date» в
+Anki Desktop / AnkiDroid (`../_anki_repo/rslib/src/scheduler/reviews.rs`,
+`parse_due_date_str` + `Card::set_due_date`).
+
+### Эндпоинт
+
+`POST /deck/{deck_id}/reschedule` (`app/web/routes/study_spa.py`):
+
+```
+Headers: X-CSRF-Token: <token>
+Body:    card_id=<int>&days=<7|30|60>
+
+200 → StudyStatePayload (payload front-фазы следующей карточки;
+      phase="done", если в колоде больше нет доступных карточек)
+400 → {"error_msg": "unsupported interval: 14"}   — days вне whitelist
+400 → {"error_msg": "card not found: 123"}       — карточки нет
+400 → {"error_msg": "Reschedule failed"}          — неожиданная ошибка backend
+401 → {"redirect": "/login"}
+403 → CSRF-токен невалиден
+```
+
+- Эндпоинт под `require_csrf` + `get_current_account_optional`.
+- Ответ — **front-фаза** следующей карточки (`_build_front_payload`),
+  тот же контракт, что у `POST /deck/{id}/answer`.
+- `ValueError` → 400 с текстом сообщения; любая другая ошибка → 400 с
+  generic «Reschedule failed», детали — только в лог (`logger.exception`).
+  Клиенту текст исключения наружу не отдаётся (паттерн §6).
+- `set_due_date` на несуществующей карточке — тихий no-op, поэтому
+  явная проверка `get_card_or_raise` обязательна.
+
+### Клиент
+
+- `_render.ts`: `renderReschedule()` рисует `#reschedule-block`
+  (`.reschedule`, `.reschedule-title`, `.reschedule-buttons`) с тремя
+  кнопками `[data-action="reschedule"][data-days="7|30|60"]`. Блок
+  добавляется **только** на back-фазе, последним элементом `#study-root`
+  (после `#secondary-actions`). Кнопки — `type="button"`, вне
+  `form[data-spa-form="answer"]`.
+- `_actions.ts`: `onReschedule(days)` шлёт `POST /deck/{id}/reschedule`
+  с `card_id` и `days`, при успехе — `render(payload)`, при ошибке —
+  `showError` с `error_msg` сервера (fallback «Reschedule failed»).
+- `_events.ts`: кейс `case 'reschedule'` в общем `switch` по `data-action`;
+  значение интервала читается из `data-days`.
+- Константа `RESCHEDULE_DAYS` в `_render.ts` должна совпадать с
+  `RESCHEDULE_DAYS` в `app/domain/reschedule.py` — рассинхрон даёт 400
+  на клиенте.
+- CSS — `app/web/static/css/reschedule.css` (не `eink.css`: он ровно
+  500 строк, лимит из §2). Зазор 6–10 px между блоком и кнопкой выше
+  задаёт сам блок (`margin: 8px 0 16px 0`), а последняя строка
+  `#secondary-actions` на back-фазе обнуляет `margin-bottom` и
+  `padding-bottom` (без `:has()` — Kindle WebKit 1.x его не
+  поддерживает); на front-фазе `#secondary-actions` получает пустой
+  класс. Обнуление `padding-bottom` обязательно: `<style>` шаблона
+  карточки может содержать правило `div { padding: … }`, которое
+  протекает на всю страницу (HTML карточки вставляется как есть, §7)
+  и иначе сдвинуло бы блок вниз.
+
+### Поведение Anki (важно понимать до правок)
+
+- **Граница дня.** `days` считается от границы дня коллекции
+  (`timing_today().days_elapsed`, rollover по умолчанию 04:00 UTC), а не
+  от момента клика.
+- **FSRS — известное ограничение.** В `Card::set_due_date` ветка
+  `if fsrs_enabled` идёт **раньше** ветки `force_reset`
+  (`../_anki_repo/rslib/src/scheduler/reviews.rs:36-66`), поэтому при
+  включённом FSRS не перезаписываются ни `card.interval`, ни
+  FSRS-память карточки. Практически:
+  - карточка гарантированно вернётся в ревью ровно через N дней
+    (due = сегодня + N);
+  - «три интервала» (Hard/Good/Easy) при следующем показе остаются
+    прежними, т.к. под FSRS превью считается из `card.memory_state`;
+  - без FSRS интервал карточки становится ровно N дней.
+  Публичного API для установки `card.memory_state` в Anki нет, поэтому
+  обойти это без самодельных proto-состояний нельзя.
+- **Undo.** Операция `Op::SetDueDate` — полноценная undo-операция Anki,
+  кнопка Undo показывает «Undo 'set due date'». Отдельный confirm-экран
+  не нужен (в отличие от Delete note).
+- **Filtered (cram) колоды.** Anki убирает карточку из cram-колоды и
+  планирует её в домашней (`remove_from_filtered_deck_before_reschedule`).
+- **Revlog.** Пишется запись вида `Manual` (rating 0) — в обучение FSRS
+  она не попадает.
+- Запись в коллекцию поднимает USN ⇒ на главной появляется «Sync ●».
+
+### Что НЕ делать
+
+- **Не** собирать состояние карточки вручную (сырой SQL, proto-сообщения)
+  — только `col.sched.set_due_date` (§1, §15).
+- **Не** добавлять произвольные интервалы: whitelist живёт в
+  `RESCHEDULE_DAYS`, любое другое значение → 400.
+- **Не** отдавать наружу `str(exc)` из backend-а — клиент получает
+  только whitelist-сообщения.
+- **Не** показывать блок на front-фазе и на экране «Session complete».
+- **Не** класть кнопки Reschedule внутрь `form[data-spa-form="answer"]` —
+  иначе клик уйдёт в ветку ответа и отправит rating.
+- **Не** использовать `:has()` в CSS блока — Kindle WebKit 1.x.
+
 

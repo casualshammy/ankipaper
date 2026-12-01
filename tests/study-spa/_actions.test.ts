@@ -156,6 +156,58 @@ describe('createActions', () => {
     });
   });
 
+  describe('onReschedule', () => {
+    it('POSTs card_id and days to /reschedule and re-renders the returned state', async () => {
+      const { ctx, api, actions, render } = makeActionDeps();
+      ctx.state = makeState({ card: makeCard({ card_id: 17 }) });
+      const newState = makeState({ phase: 'front' });
+      api.mockResolvedValueOnce(newState);
+
+      await actions.onReschedule(30);
+
+      expect(api).toHaveBeenCalledWith('POST', '/deck/42/reschedule', expect.any(FormData));
+      const body = api.mock.calls[0][2] as FormData;
+      expect(body.get('card_id')).toBe('17');
+      expect(body.get('days')).toBe('30');
+      expect(render).toHaveBeenCalledWith(newState);
+    });
+
+    it('no-ops when there is no current card', async () => {
+      const { ctx, api, actions } = makeActionDeps();
+      ctx.state = makeState({ card: null });
+      await actions.onReschedule(30);
+      expect(api).not.toHaveBeenCalled();
+    });
+
+    it('shows the server error message when the API fails', async () => {
+      const showErrorFn = vi.fn();
+      const { ctx, api } = makeActionDeps();
+      ctx.state = makeState({ card: makeCard({ card_id: 17 }) });
+      api.mockRejectedValueOnce({
+        message: 'HTTP 400',
+        code: 400,
+        body: { error_msg: 'unsupported interval: 14' },
+      });
+      const actions = createActions(ctx, api, vi.fn(), vi.fn(), vi.fn(), vi.fn(), showErrorFn);
+
+      await actions.onReschedule(14);
+
+      expect(showErrorFn).toHaveBeenCalledWith('unsupported interval: 14');
+    });
+
+    it('falls back to "Reschedule failed" when the error has no error_msg', async () => {
+      const showErrorFn = vi.fn();
+      const { ctx, api } = makeActionDeps();
+      ctx.state = makeState({ card: makeCard({ card_id: 17 }) });
+      api.mockRejectedValueOnce({ body: {} });
+      const actions = createActions(ctx, api, vi.fn(), vi.fn(), vi.fn(), vi.fn(), showErrorFn);
+
+      await actions.onReschedule(30);
+
+      expect(showErrorFn).toHaveBeenCalledWith('Reschedule failed');
+    });
+  });
+
   describe('onUndo', () => {
     it('POSTs to /undo and re-renders', async () => {
       const { api, actions, render } = makeActionDeps();

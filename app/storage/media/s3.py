@@ -19,6 +19,7 @@ from app.storage.media.base import (
   content_type_for,
   is_safe_media_name,
 )
+from app.toolkit.account_toolkit import get_account_logger
 
 if TYPE_CHECKING:
   from types_boto3_s3 import S3Client
@@ -74,7 +75,7 @@ class S3MediaStore(MediaStore):
   _account_id: str
 
   def __init__(self, settings: Settings, account_id: str) -> None:
-    self._logger = logging.getLogger(f"{__name__}/{account_id}")
+    self._logger = get_account_logger(__name__, account_id)
     self._settings = settings
     self._account_id = account_id
 

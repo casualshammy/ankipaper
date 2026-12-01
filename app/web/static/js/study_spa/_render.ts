@@ -11,6 +11,8 @@ import type {
   StudyUndo,
 } from './_types';
 
+const RESCHEDULE_DAYS = [7, 30, 60];
+
 export function createRender(ctx: SpaCtx) {
   function updateSyncIndicator(syncRequired: boolean): void {
     const ind = document.getElementById('sync-indicator');
@@ -214,7 +216,10 @@ export function createRender(ctx: SpaCtx) {
   // Secondary actions split into dedicated rows: undo first, then deck
   // tools, then delete. Empty rows are not rendered.
   function renderSecondary(p: StudyState): HTMLElement {
-    const wrap = el('div', { id: 'secondary-actions' });
+    const wrap = el('div', {
+      id: 'secondary-actions',
+      class: p.phase === 'back' ? 'secondary-back' : '',
+    });
     const undo = undoRow(p);
     if (undo) wrap.appendChild(undo);
     const deck = deckActionsRow(p);
@@ -236,6 +241,33 @@ export function createRender(ctx: SpaCtx) {
         ),
       );
     }
+    return wrap;
+  }
+
+  /**
+   * Build the "Reschedule" block.
+   * @returns The reschedule block element.
+   */
+  function renderReschedule(): HTMLElement {
+    const wrap = el('div', { class: 'reschedule', id: 'reschedule-block' });
+    wrap.appendChild(el('div', { class: 'reschedule-title', text: 'Reschedule' }));
+    const buttons = el('div', { class: 'reschedule-buttons' });
+    for (const days of RESCHEDULE_DAYS) {
+      buttons.appendChild(
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            'data-action': 'reschedule',
+            'data-days': String(days),
+            'aria-label': 'Reschedule in ' + days + ' days',
+          },
+          days + ' days',
+        ),
+      );
+    }
+    wrap.appendChild(buttons);
     return wrap;
   }
 
@@ -373,6 +405,9 @@ export function createRender(ctx: SpaCtx) {
       ctx.root.appendChild(renderCard(p));
       ctx.root.appendChild(renderPrimary(p));
       ctx.root.appendChild(renderSecondary(p));
+      if (p.phase === 'back') {
+        ctx.root.appendChild(renderReschedule());
+      }
     }
     if (history.replaceState) {
       try {

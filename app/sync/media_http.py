@@ -21,6 +21,7 @@ from app.sync.media_protocol import (
   post_json,
 )
 from app.sync.state import SyncStatePhase
+from app.toolkit.account_toolkit import get_account_logger
 
 _MEDIA_CHANGES_BATCH = 1000
 
@@ -82,7 +83,7 @@ def sync_media_direct(
   base = normalize_endpoint(endpoint)
   session_key = make_session_key()
 
-  logger = logging.getLogger(f"{__name__}/{account_id}")
+  logger = get_account_logger(__name__, account_id)
 
   logger.info("Media sync: endpoint=%s", base)
 
