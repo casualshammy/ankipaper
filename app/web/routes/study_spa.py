@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from app import __version__
 from app.config import get_settings
+from app.domain.reschedule import reschedule_card
 from app.domain.scheduler import (
   AnswerOutcome,
   Rating,
@@ -42,7 +43,6 @@ from app.web.csrf import require_csrf
 from app.web.deps import get_current_account_optional
 from app.web.req_types import StudyFlagPayload, StudyMarkPayload, StudyStatePayload
 
-_common_logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -106,7 +106,7 @@ async def study_spa_state_get(
   if account is None:
     return _unauth()
 
-  logger = get_account_logger(_common_logger, account.id)
+  logger = get_account_logger(__name__, account.id)
   store = get_media_store(get_settings(), account.id)
   payload = await _build_front_payload(account, deck_id, "", logger, store)
   return JSONResponse(payload.model_dump())
@@ -123,7 +123,7 @@ async def study_spa_reveal_post(
   if account is None:
     return _unauth()
 
-  logger = get_account_logger(_common_logger, account.id)
+  logger = get_account_logger(__name__, account.id)
   store = get_media_store(get_settings(), account.id)
   payload = await _build_back_payload(account, deck_id, card_id, "", logger, typed_answer, store=store)
   if payload is None:
@@ -143,7 +143,7 @@ async def study_spa_answer_post(
   if account is None:
     return _unauth()
 
-  logger = get_account_logger(_common_logger, account.id)
+  logger = get_account_logger(__name__, account.id)
   store = get_media_store(get_settings(), account.id)
   outcome: AnswerOutcome = await account.run_extended(answer_card, card_id, rate, deck_id=deck_id)
   if outcome.stale:
@@ -158,6 +158,35 @@ async def study_spa_answer_post(
   return JSONResponse(payload.model_dump())
 
 
+@router.post("/deck/{deck_id}/reschedule", response_model=None)
+async def study_spa_reschedule_post(
+  deck_id: int,
+  card_id: int = Form(gt=0),
+  days: int = Form(gt=0),
+  account: Account | None = Depends(get_current_account_optional),
+  _: None = Depends(require_csrf),
+) -> JSONResponse:
+  """Reschedules the current card to a fixed interval, shows the next one."""
+
+  if account is None:
+    return _unauth()
+
+  logger = get_account_logger(__name__, account.id)
+  try:
+    await account.run_extended(reschedule_card, deck_id, card_id, days)
+  except ValueError as exc:
+    logger.error(f"Error rescheduling card: card_id={card_id} deck_id={deck_id}: {exc}")
+    return _bad_request(str(exc))
+  except Exception as exc:
+    logger.exception(f"Failed rescheduling card: card_id={card_id} deck_id={deck_id}: {exc}")
+    return _bad_request("Reschedule failed")
+
+  logger.info(f"Rescheduling card: card_id={card_id} deck_id={deck_id} days={days}")
+  store = get_media_store(get_settings(), account.id)
+  payload = await _build_front_payload(account, deck_id, "", logger, store)
+  return JSONResponse(payload.model_dump())
+
+
 @router.post("/deck/{deck_id}/undo", response_model=None)
 async def study_spa_undo_post(
   deck_id: int,
@@ -167,7 +196,7 @@ async def study_spa_undo_post(
   if account is None:
     return _unauth()
 
-  logger = get_account_logger(_common_logger, account.id)
+  logger = get_account_logger(__name__, account.id)
   store = get_media_store(get_settings(), account.id)
   await account.run(undo_last_op)
   payload = await _build_front_payload(account, deck_id, "", logger, store)
@@ -185,7 +214,7 @@ async def study_spa_mark_post(
   if account is None:
     return _unauth()
   
-  logger = get_account_logger(_common_logger, account.id)
+  logger = get_account_logger(__name__, account.id)
   try:
     await account.run(set_card_marked, card_id, marked)
   except ValueError as exc:
@@ -207,7 +236,7 @@ async def study_spa_flag_post(
   if account is None:
     return _unauth()
   
-  logger = get_account_logger(_common_logger, account.id)
+  logger = get_account_logger(__name__, account.id)
   try:
     await account.run(set_card_flag, card_id, flag)
   except ValueError as exc:
@@ -228,7 +257,7 @@ async def study_spa_delete_post(
   if account is None:
     return _unauth()
 
-  logger = get_account_logger(_common_logger, account.id)
+  logger = get_account_logger(__name__, account.id)
   store = get_media_store(get_settings(), account.id)
   try:
     await account.run(delete_note_by_card, deck_id, card_id)
@@ -250,7 +279,7 @@ async def study_spa_rebuild_post(
   if account is None:
     return _unauth()
   
-  logger = get_account_logger(_common_logger, account.id)
+  logger = get_account_logger(__name__, account.id)
   try:
       count = await account.run(rebuild_filtered_deck, deck_id)
   except Exception as exc:
@@ -270,7 +299,7 @@ async def study_spa_empty_post(
   if account is None:
     return _unauth()
   
-  logger = get_account_logger(_common_logger, account.id)
+  logger = get_account_logger(__name__, account.id)
   try:
     count = await account.run(empty_filtered_deck, deck_id)
   except Exception as exc:

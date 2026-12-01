@@ -27,6 +27,7 @@ export interface SpaActions {
   withBusy: (fn: () => void | Promise<unknown>) => Promise<void>;
   onReveal: () => Promise<void>;
   onAnswer: (rate: number) => Promise<void>;
+  onReschedule: (days: number) => Promise<void>;
   onUndo: () => Promise<void>;
   onMark: () => Promise<void>;
   onFlag: (clickedFlag: number) => Promise<void>;
@@ -92,6 +93,21 @@ export function createActions(
     body.append('card_id', String(card.card_id));
     body.append('rate', String(rate));
     return api<StudyState>('POST', ctx.base + '/answer', body).then(render);
+  }
+
+  function onReschedule(days: number): Promise<void> {
+    if (!ctx.state || !ctx.state.card) 
+      return Promise.resolve();
+
+    const card = ctx.state.card;
+    const body = new FormData();
+    body.append('card_id', String(card.card_id));
+    body.append('days', String(days));
+    
+    return api<StudyState>('POST', ctx.base + '/reschedule', body).then(render, (e) => {
+      const msg = errorMessageFn(e);
+      showErrorFn(msg || 'Reschedule failed');
+    });
   }
 
   function onUndo(): Promise<void> {
@@ -207,6 +223,7 @@ export function createActions(
     withBusy,
     onReveal,
     onAnswer,
+    onReschedule,
     onUndo,
     onMark,
     onFlag,

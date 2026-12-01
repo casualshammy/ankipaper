@@ -13,7 +13,7 @@ from app import __version__
 from app.domain.scheduler import DeckStats, list_deck_stats, set_deck_collapsed
 from app.storage.account import Account
 from app.sync.client import is_sync_required_or_throw
-from app.toolkit.account_toolkit import get_account_logger
+from app.toolkit.account_toolkit import get_account_logger_from_logger
 from app.web.csrf import require_csrf
 from app.web.deps import get_current_account_optional
 from app.web.req_types import DeckCollapseReq
@@ -71,7 +71,7 @@ async def decks_fragment_get(
     if account is None:
         return JSONResponse({"redirect": "/login"}, status_code=401)
 
-    logger = get_account_logger(_common_logger, account.id)
+    logger = get_account_logger_from_logger(_common_logger, account.id)
     templates: Jinja2Templates = request.app.state.templates
 
     if not account.deck_collection_file_exists():
@@ -116,7 +116,7 @@ async def sync_status_get(
     if account is None:
         return JSONResponse({"redirect": "/login"}, status_code=401)
 
-    logger = get_account_logger(_common_logger, account.id)
+    logger = get_account_logger_from_logger(_common_logger, account.id)
     is_sync_required = await _is_sync_required(logger, account)
     return JSONResponse({"sync_required": is_sync_required})
 
@@ -136,7 +136,7 @@ async def deck_collapse_post(
     if not account.deck_collection_file_exists():
         return JSONResponse({"error_msg": "No collection."}, status_code=404)
 
-    logger = get_account_logger(_common_logger, account.id)
+    logger = get_account_logger_from_logger(_common_logger, account.id)
     try:
         await account.run(set_deck_collapsed, deck_id, payload.collapsed)
     except ValueError as exc:

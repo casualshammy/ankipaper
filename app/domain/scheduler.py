@@ -26,7 +26,7 @@ from app.domain.card_html import sanitize_for_eink
 from app.domain.type_answer import resolve_type_placeholders
 from app.storage.account import Account
 from app.storage.media import MediaStore
-from app.toolkit import get_account_logger
+from app.toolkit import get_account_logger_from_logger
 
 _common_logger = logging.getLogger(__name__)
 
@@ -522,7 +522,7 @@ def get_next_card(
         store: media storage backend providing the media URLs.
     """
 
-    log = get_account_logger(_common_logger, account.id)
+    log = get_account_logger_from_logger(_common_logger, account.id)
 
     queued = _queued_card_for(col, deck_id)
     if queued is None or not queued.cards:
@@ -626,7 +626,7 @@ def answer_card(
             the deck the card currently lives in is used.
     """
 
-    log = get_account_logger(_common_logger, account.id)
+    log = get_account_logger_from_logger(_common_logger, account.id)
     backend = col._backend  # type: ignore[attr-defined]
 
     if new_state is None or current_state is None:
@@ -718,7 +718,7 @@ def _resolve_answer_states(
     different deck).
     """
 
-    log = get_account_logger(_common_logger, account.id)
+    log = get_account_logger_from_logger(_common_logger, account.id)
 
     queued = _queued_card_for(col, deck_id)
     head = queued.cards[0] if queued and queued.cards else None

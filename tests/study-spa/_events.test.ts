@@ -10,6 +10,7 @@ function buildActions() {
     },
     onReveal: vi.fn(() => Promise.resolve()),
     onAnswer: vi.fn(() => Promise.resolve()),
+    onReschedule: vi.fn(() => Promise.resolve()),
     onUndo: vi.fn(() => Promise.resolve()),
     onMark: vi.fn(() => Promise.resolve()),
     onFlag: vi.fn(() => Promise.resolve()),
@@ -129,6 +130,21 @@ describe('attachEvents', () => {
     click(btn);
     await Promise.resolve();
     expect(actions.showDeleteConfirm).not.toHaveBeenCalled();
+  });
+
+  it('routes reschedule to onReschedule with the interval from data-days', async () => {
+    const ctx = makeCtx();
+    const actions = buildActions();
+    attachEvents(ctx, actions);
+
+    const btn = document.createElement('button');
+    btn.setAttribute('data-action', 'reschedule');
+    btn.setAttribute('data-days', '30');
+    ctx.root.appendChild(btn);
+
+    click(btn);
+    await Promise.resolve();
+    expect(actions.onReschedule).toHaveBeenCalledWith(30);
   });
 
   it('routes show-answer to onReveal', async () => {

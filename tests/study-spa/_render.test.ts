@@ -212,6 +212,62 @@ describe('createRender', () => {
     });
   });
 
+  describe('renderReschedule', () => {
+    it('renders the Reschedule block on the back phase', () => {
+      const ctx = makeCtx();
+      const { render } = createRender(ctx);
+      render(makeState({ phase: 'back' }));
+
+      const block = ctx.root.querySelector('#reschedule-block');
+      expect(block).not.toBeNull();
+      expect(block?.className).toBe('reschedule');
+      const title = ctx.root.querySelector('.reschedule-title');
+      expect(title?.textContent).toBe('Reschedule');
+    });
+
+    it('renders exactly three buttons with the whitelisted intervals', () => {
+      const ctx = makeCtx();
+      const { render } = createRender(ctx);
+      render(makeState({ phase: 'back' }));
+
+      const btns = ctx.root.querySelectorAll<HTMLElement>('[data-action="reschedule"]');
+      expect(btns.length).toBe(3);
+      expect(btns[0].getAttribute('data-days')).toBe('7');
+      expect(btns[0].textContent).toBe('7 days');
+      expect(btns[1].getAttribute('data-days')).toBe('30');
+      expect(btns[1].textContent).toBe('30 days');
+      expect(btns[2].getAttribute('data-days')).toBe('60');
+      expect(btns[2].textContent).toBe('60 days');
+      // The buttons must never submit the answer form.
+      expect(btns[0].getAttribute('type')).toBe('button');
+    });
+
+    it('does not render the block on the front phase', () => {
+      const ctx = makeCtx();
+      const { render } = createRender(ctx);
+      render(makeState({ phase: 'front' }));
+      expect(ctx.root.querySelector('#reschedule-block')).toBeNull();
+    });
+
+    it('does not render the block on the done phase', () => {
+      const ctx = makeCtx();
+      const { render } = createRender(ctx);
+      render(makeState({ phase: 'done', card: null }));
+      expect(ctx.root.querySelector('#reschedule-block')).toBeNull();
+    });
+
+    it('marks #secondary-actions with secondary-back only on the back phase', () => {
+      const ctx = makeCtx();
+      const { render } = createRender(ctx);
+
+      render(makeState({ phase: 'front' }));
+      expect(ctx.root.querySelector('#secondary-actions')?.className).toBe('');
+
+      render(makeState({ phase: 'back' }));
+      expect(ctx.root.querySelector('#secondary-actions')?.className).toBe('secondary-back');
+    });
+  });
+
   describe('setUndoState', () => {
     let originalScrollTo: typeof window.scrollTo;
     let originalReplaceState: typeof history.replaceState;
