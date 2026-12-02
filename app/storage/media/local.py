@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
+from collections.abc import Sequence
 from pathlib import Path
 
 from app.storage.account import MEDIA_DIR_NAME
@@ -82,6 +84,34 @@ class LocalMediaStore(MediaStore):
     """Returns the ``/ms/`` path served by our media route."""
 
     return f"/ms/{name}"
+
+  def filter_existing(self, names: Sequence[str]) -> set[str]:
+    """Returns the subset of ``names`` present in the media directory.
+
+    Args:
+      names: list of media file names.
+
+    Returns:
+      The names that exist on disk.
+    """
+
+    if not names:
+      return set()
+
+    present: set[str] = set()
+    if self._media_dir.is_dir():
+      for root, _, files in os.walk(self._media_dir):
+        root_path = Path(root)
+        for file_name in files:
+          relative = (root_path / file_name).relative_to(self._media_dir)
+          present.add(relative.as_posix())
+
+    result: set[str] = set()
+    for name in names:
+      if name.replace("\\", "/") in present:
+        result.add(name)
+
+    return result
 
   def get_sha1_for_many(self, names: list[str]) -> dict[str, str | None]:
     """Returns the SHA1 hash for each of the given media file names.
