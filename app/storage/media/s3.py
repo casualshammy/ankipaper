@@ -206,6 +206,12 @@ class S3MediaStore(MediaStore):
   def filter_existing(self, names: Sequence[str]) -> set[str]:
     """Returns the subset of ``names`` present in the bucket.
 
+    The candidates are looked up with ``list_objects_v2`` over the account
+    prefix. The listing gets a budget of **one page per candidate**, so
+    it can never cost more requests than probing every candidate with
+    ``head_object`` would. The listing also stops as soon as all
+    candidates are found; whatever it does not settle is probed directly.
+
     Args:
       names: list of media file names.
 
@@ -221,12 +227,17 @@ class S3MediaStore(MediaStore):
     if not names:
       return result
 
-    name_set = set(names)
+    missing = set(names)
     client = _get_s3_client(self._settings)
     prefix = f"{KEY_PREFIX}/{self._account_id}/"
     continuation: str | None = None
+    listing_complete = False
 
-    while True:
+    # One page per candidate: the listing never costs more requests than
+    # the per-candidate ``head_object`` fallback would.
+    budget = len(missing)
+
+    while missing and budget > 0:
       request: dict[str, Any] = {
         "Bucket": self.bucket,
         "Prefix": prefix,
@@ -236,20 +247,35 @@ class S3MediaStore(MediaStore):
         request["ContinuationToken"] = continuation
 
       response = self._list_page(client, request)
+      budget -= 1
 
       for entry in response.get("Contents") or []:
         key = entry.get("Key") or ""
-        if key.startswith(prefix):
-          key_filename = key[len(prefix):]
-          if key_filename in name_set:
-            result.add(key_filename)
+        if not key.startswith(prefix):
+          continue
+        key_filename = key[len(prefix):]
+        if key_filename in missing:
+          missing.discard(key_filename)
+          result.add(key_filename)
+
+      if not missing:
+        break
 
       if not response.get("IsTruncated"):
+        # The whole prefix has been listed: the candidates we have not
+        # seen are definitively absent.
+        listing_complete = True
         break
 
       continuation = response.get("NextContinuationToken")
       if not continuation:
         break
+
+    if missing and not listing_complete:
+      # The listing ran out of budget — probe the rest directly.
+      for name in sorted(missing):
+        if self._object_exists(client, name):
+          result.add(name)
 
     return result
 
@@ -309,6 +335,41 @@ class S3MediaStore(MediaStore):
 
     sha1 = (response.get("Metadata") or {}).get("sha1")
     return str(sha1) if sha1 else None
+
+
+  def _object_exists(self, client: S3Client, name: str) -> bool:
+    """True if the object ``name`` is present in the bucket.
+
+    Args:
+      client: the S3 client to use.
+      name: media file name.
+
+    Returns:
+      ``True`` if the object exists, ``False`` if it does not (or if the
+      name is unsafe and therefore was never stored).
+
+    Raises:
+      MediaStoreError: if the bucket could not be queried for a reason
+        other than the object being absent.
+    """
+
+    if not is_safe_media_name(name):
+      return False
+
+    try:
+      client.head_object(Bucket=self.bucket, Key=self.key_for(name))
+      return True
+    except ClientError as exc:
+      code = str((exc.response or {}).get("Error", {}).get("Code", ""))
+      if code in ("404", "NoSuchKey", "NotFound"):
+        return False
+      raise MediaStoreError(
+        f"Failed to check media file {name!r} in bucket {self.bucket}: {exc}"
+      ) from exc
+    except Exception as exc:
+      raise MediaStoreError(
+        f"Failed to check media file {name!r} in bucket {self.bucket}: {exc}"
+      ) from exc
 
 
   def _list_page(self, client: S3Client, request: dict[str, Any]) -> ListObjectsV2OutputTypeDef:
