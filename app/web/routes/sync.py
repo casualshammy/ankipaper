@@ -116,6 +116,7 @@ async def sync_wait_get(
             {
                 "phase": "",
                 "progress_unit": state.progress_unit,
+                "progress_current": state.progress_current,
                 "percent": 0,
                 "skipped_existing": state.skipped_existing,
                 "error": state.error,
@@ -131,6 +132,7 @@ async def sync_wait_get(
             {
                 "phase": None,
                 "progress_unit": state.progress_unit,
+                "progress_current": state.progress_current,
                 "percent": 100,
                 "skipped_existing": state.skipped_existing,
                 "error": None,
@@ -147,6 +149,7 @@ async def sync_wait_get(
         {
             "phase": state.phase or "collection",
             "progress_unit": state.progress_unit,
+            "progress_current": state.progress_current,
             "percent": state.percent,
             "skipped_existing": state.skipped_existing,
             "error": None,

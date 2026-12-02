@@ -174,8 +174,13 @@ app/
 │   │                          #   is_sync_required_or_throw
 │   ├── endpoints.py           # normalize_endpoint — корректный https-prefix для sync URL
 │   ├── media_files.py         # iter_zip_entries (разбор media-zip), SUPPORTED_EXTENSIONS
-│   ├── media_http.py          # sync через прямой HTTP: sync_media_direct,
-│   │                          #   _emit_progress
+│   ├── media_http.py          # оркестрация media-sync: sync_media_direct,
+│   │                          #   _collect_changes (mediaChanges)
+│   ├── media_download.py      # фаза загрузки: download_all, _download_batch
+│   │                          #   (повтор при усечении zip сервером)
+│   ├── media_deletions.py     # фаза удаления: apply_deletions (пересечение
+│   │                          #   с содержимым хранилища перед удалением)
+│   ├── media_progress.py      # ProgressCallback, emit_progress
 │   ├── media_protocol.py      # JSON/zstd протокол: mediaChanges/downloadFiles/uploadChanges
 │   ├── state.py               # SyncState — per-account состояние media-sync +
 │   │                          #   conflict_* (full-sync conflict UI state),
@@ -262,15 +267,49 @@ deploy/
 12. **Удалённые на AnkiWeb медиа тоже применяются локально.** Запись
     `mediaChanges` с пустым `sha1` (вместо хеша) означает, что файл
     удалён на сервере; `sync_media_direct` после фазы download удаляет
-    соответствующий файл через `store.delete(name)`.
+    соответствующий файл через `store.delete_many()`
+    (`app/sync/media_deletions.py:apply_deletions`).
     Удаления идут после загрузок, чтобы сбой download не оставлял
-    «застрявших» записей, а `last_usn` продвигается за этими записями
-    независимо от того, удалось ли локальное удаление.
+    «застрявших» записей. Ошибка бэкенда в фазе удаления (в т.ч.
+    `MediaStoreError` из `filter_existing`) **прерывает** медиа-синк,
+    и `last_usn` в этом случае **не** продвигается: незавершённые
+    удаления повторятся при следующем синке (см. п. 17).
 13. **Файлы кладутся в `MediaStore`, а не на диск напрямую.** Локальный
     и S3-бэкенды различаются только реализацией `put`/`delete`/
-    `get_sha1_for_many`/`url_for` (см. раздел 28). Ошибка бэкенда прерывает
+    `get_sha1_for_many`/`url_for`/`filter_existing` (см. раздел 28). Ошибка бэкенда прерывает
     медиа-синк целиком, и `media.last_usn` **не** продвигается —
     следующий синк повторит незавершённое.
+14. **Tombstone обрабатывается только для `is_supported`-типов.** AnkiWeb
+    не удаляет строки из своей media-БД: удалённый файл остаётся с
+    `size = 0` и пустым sha1
+    (`../_anki_repo/rslib/src/sync/media/database/server/schema_v4.sql`),
+    поэтому полная история содержит «могилу» на каждый когда-либо
+    удалённый файл. Проверка типа выполняется **до** проверки tombstone:
+    в хранилище попадают только `is_supported`-файлы, значит и удалять
+    имеет смысл только их (`app/sync/media_http.py:_collect_changes`).
+15. **Удаляются только реально имеющиеся в хранилище файлы.** Список
+    tombstone'ов пересекается с содержимым хранилища через
+    `MediaStore.filter_existing` (`os.walk` для локального бекенда,
+    `list_objects_v2` для S3) **до** удаления. Без этого пересечения
+    полный переигрыш истории даёт 39 356 бессмысленных `delete_objects`
+    (≈48 с) при нулевом реальном удалении. `filter_existing` вызывается
+    только при непустом списке tombstone'ов.
+16. **`downloadFiles` молча усекается по байтовому бюджету.** Сервер
+    прекращает наполнять zip, как только сумма размеров превысит
+    `MEDIA_SYNC_TARGET_ZIP_BYTES` (2.5 MiB), **без ошибки**
+    (`../_anki_repo/rslib/src/sync/media/database/server/entry/download.rs:28-30`).
+    Недостающие файлы дозапрашиваются следующим запросом: указатель
+    двигается **по числу фактически пришедших файлов**
+    (`pending = pending[len(yielded):]`), а не по сверке имён — AnkiWeb
+    нормализует имена в NFC. При исчерпании попыток бросается
+    `SyncHttpError`: синк падает, `media.last_usn` не продвигается.
+17. **`media.last_usn` продвигается только после полностью успешной фазы
+    загрузки.** Любая ошибка (исчерпание попыток, `MediaStoreError` от
+    `list_objects_v2`) **бросается**, а не логируется: продвинутый USN
+    при недокачанных файлах делает потерю файлов необратимой.
+18. **Право `s3:ListBucket` обязательно** (см. раздел 28). Без него
+    `filter_existing` падает с `MediaStoreError` — фолбэка нет:
+    тихий фолбэк вернул бы 48-секундный хвост, который мы чиним.
 
 ## 6. Sync flow без JS
 
@@ -310,7 +349,9 @@ Kindle WebKit (без современного JS) видеть три сост�
 | `status` | `phase` | Рендер |
 |---|---|---|
 | `running` | `collection` | «Syncing decks…» + `<meta http-equiv="refresh" content="2">` |
-| `running` | `mediaChanges` / `downloadFiles` | «Syncing media (X%)…» + meta-refresh 2 сек |
+| `running` | `mediaChanges` | «Checking media (N changes)…» — **без процента** (USN-отношение не имеет смысла показывать как «процент файлов») + meta-refresh 2 сек |
+| `running` | `downloadFiles` | «Syncing media (X%)…» + «Skipped (already present): N» + meta-refresh 2 сек |
+| `running` | `deleteFiles` | «Removing media files (X%)…» + meta-refresh 2 сек |
 | `done` | любая | «Done. Loading decks…» + `<meta http-equiv="refresh" content="1;url=/">` (проверяется через `done: bool` в template context) |
 | `error` | — | Текст ошибки + ссылка «Back to decks» (без meta-refresh) |
 | `error` == `"auth_expired"` | — | `303 → /login?reason=auth_expired` |
@@ -418,6 +459,19 @@ zip-header'а.
 - В `eink.css` стилизовать `.cloze` через `!important` (Anki рисует их
   синим, невидимым на e-ink). Сам формат `c1`/`c2` Anki расставляет сам.
 - Шаблон карточки: `<article class="card">{{ card.question_html | safe }}</article>`.
+
+### Известный разрыв: `.css` никогда не скачивается
+
+`SUPPORTED_EXTENSIONS` (`app/sync/media_files.py:15-20`) не содержит
+`.css`, но `app/domain/card_html.py:89-91` переписывает
+`<link href="name.css">` в URL медиа, а `content_type_for` отдаёт
+`.css → text/css`. Итог: стиль отдаётся как `text/css`, но **никогда
+не скачивается** → `<link>` даёт 404 и оформление карточки теряется.
+
+Фикс — добавить `.css` в `SUPPORTED_EXTENSIONS` (одна строка), но это
+меняет состав скачиваемого и требует отдельного изменения (перекачать
+медиа у существующих аккаунтов). Пока `.css` не в списке — не рассчитывать
+на то, что внешние стили карточки работают.
 
 ## 8. State карточки в SPA-payload
 
@@ -1486,9 +1540,10 @@ put(name, data) -> bool                              # False — имя откл
 delete(name) -> bool                                 # True — файла больше нет
 url_for(name) -> str                                 # /ms/<name> или presigned S3 URL
 get_sha1_for_many(names) -> dict[str, str | None]    # None — нет/неизвестно/имя отклонено
+filter_existing(names) -> set[str]                   # только реально существующие в хранилище
 
-# Пакетная операция (по умолчанию — по одному файлу):
-delete_many(names) -> dict[str, bool]                # True — файла больше нет
+# Пакетная операция (стримится чунками, по умолчанию — по одному файлу):
+delete_many(names) -> Iterable[dict[str, bool]]      # True — файла больше нет
 ```
 
 Методов `stored_sha1` и `put_many` в интерфейсе **нет**: пакетная
@@ -1514,7 +1569,7 @@ delete_many(names) -> dict[str, bool]                # True — файла бо�
 
 `get_sha1_for_many(names)` отвечает на вопрос «файл с таким именем и таким
 sha1 уже лежит в бэкенде?»; на этом построен skip-existing в
-`_filter_batch_by_stored_hash` (`app/sync/media_http.py`).
+`_filter_batch_by_stored_hash` (`app/sync/media_download.py`).
 
 - Локальный бэкенд считает sha1 файла на диске (streaming, чанк по 60 КБ).
 - S3-бэкенд читает sha1 из метаданных объекта (`Metadata={"sha1": …}`,
@@ -1690,8 +1745,15 @@ skip-existing всё перекачивается и перезаливаетс�
   Рекомендации: отдельный бакет на деплой; политика бакета ограничивает
   креды префиксом `accounts/*`; ключ не должен попадать в бэкапы.
 - Права кредов: `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` на
-  бакет. `s3:ListBucket` **не требуется**: skip-existing по хэшу сделан
-  на `head_object` (см. «Хэш уже сохранённого файла»).
+  бакет **и `s3:ListBucket` на бакет**. `ListBucket` нужен для
+  пересечения списка tombstone'ов с фактическим содержимым бакета перед
+  удалением (`MediaStore.filter_existing`, §5 п. 15). Без него медиа-синк
+  падает с `media_failed` (fail-closed, без фолбэка): тихий фолбэк
+  вернул бы 48-секундный хвост из 39 356 бессмысленных `delete_objects`.
+  Skip-existing по хэшу сделан на `head_object` и права `ListBucket` не
+  требует (см. «Хэш уже сохранённого файла»).
+- `s3:ListBucket` можно ограничить префиксом аккаунта
+  (`accounts/<account_id>/*`), если политика бакета это позволяет.
 - Медиа-синк **не держит лок коллекции**: он идёт в
   `asyncio.to_thread` мимо `account.run(...)`, поэтому во время
   перекачки медиа аккаунтом можно продолжать пользоваться.

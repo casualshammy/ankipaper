@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from app.sync.client import FullSyncKind
 
-SyncStatePhase = Literal["collection", "mediaChanges", "downloadFiles"]
+SyncStatePhase = Literal["collection", "mediaChanges", "downloadFiles", "deleteFiles"]
 
 ProgressUnit = Literal["bytes", "cards", "files"]
 """Types of progress units.

@@ -17,12 +17,22 @@
       {% endif %}
       <p class="muted">This page updates automatically.</p>
       <meta http-equiv="refresh" content="2">
-    {% elif phase in ("mediaChanges", "downloadFiles") %}
+    {% elif phase == "mediaChanges" %}
+      <div class="indicator">&hellip;</div>
+      <p class="notice">Checking media ({{ progress_current }} changes)...</p>
+      <p class="muted">This page updates automatically.</p>
+      <meta http-equiv="refresh" content="2">
+    {% elif phase == "downloadFiles" %}
       <div class="indicator">&hellip;</div>
       <p class="notice">Syncing media ({{ percent }}%)...</p>
       {% if skipped_existing %}
         <p class="muted">Skipped (already present): {{ skipped_existing }}</p>
       {% endif %}
+      <p class="muted">This page updates automatically.</p>
+      <meta http-equiv="refresh" content="2">
+    {% elif phase == "deleteFiles" %}
+      <div class="indicator">&hellip;</div>
+      <p class="notice">Removing media files ({{ percent }}%)...</p>
       <p class="muted">This page updates automatically.</p>
       <meta http-equiv="refresh" content="2">
     {% elif phase is none %}

@@ -128,7 +128,7 @@ Requirements:
 - **Use an `https://` endpoint.** The signed URL is a bearer token: it grants access to the media file until it expires. Over plain HTTP both the file and the signature travel in cleartext. The application logs a warning when the endpoint is not HTTPS.
 - **`ANKIPAPER_S3_ENDPOINT` must be reachable from the user's browser**, not only from the container. The signed URL is handed out to the browser as-is, so an internal address (`http://minio:9000`) does not work unless the object storage is published under a public host name or a CDN is put in front of it.
 - **Configure bucket CORS for the application origin.** Fonts are loaded from the S3 endpoint and browsers block cross-origin font requests unless the bucket allows `GET` from the exact origin serving AnkiPaper.
-- The credentials need `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket. `s3:ListBucket` is not required.
+- The credentials need `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and `s3:ListBucket` on the bucket.
 
 Switching the backend does **not** migrate the files: the local `collection.media` directories stay untouched, and the next synchronization re-downloads every file into the new backend.
 

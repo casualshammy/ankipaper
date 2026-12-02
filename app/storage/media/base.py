@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import abc
 import mimetypes
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 _CONTENT_TYPES: dict[str, str] = {
@@ -25,6 +25,10 @@ _CONTENT_TYPES: dict[str, str] = {
 
 #: Fallback content type for unknown extensions.
 _DEFAULT_CONTENT_TYPE = "application/octet-stream"
+
+#: How many names the default ``delete_many`` implementation handles per
+#: yielded chunk. Progress granularity only — not an API limit.
+_DELETE_BATCH = 250
 
 
 class MediaStoreError(Exception):
@@ -142,18 +146,36 @@ class MediaStore(abc.ABC):
   def url_for(self, name: str) -> str:
     """Returns the URL the browser should use to fetch ``name``."""    
 
-  def delete_many(self, names: Sequence[str]) -> dict[str, bool]:
-    """Removes several files at once.
+  def delete_many(
+      self,
+      names: Sequence[str],
+    ) -> Iterable[dict[str, bool]]:
+    """Removes several files at once, reporting the result in chunks.
 
-    Returns:
-      One flag per name: ``True`` when the file is gone, ``False`` when the name was rejected.
+    The returned iterator is lazy: the deletions start only when it is
+    consumed. Each yielded mapping covers one processed chunk of names —
+    ``True`` when the file is gone, ``False`` when the name was rejected.
+    Chunking lets the caller report progress while the deletion is still
+    running.
 
     Raises:
       MediaStoreError: if the backend failed to delete a file.
     """
 
-    result = {name: self.delete(name) for name in names}
-    return result
+    for start in range(0, len(names), _DELETE_BATCH):
+      chunk = names[start : start + _DELETE_BATCH]
+      yield {name: self.delete(name) for name in chunk}
+
+  @abc.abstractmethod
+  def filter_existing(self, names: Sequence[str]) -> set[str]:
+    """Returns the subset of ``names`` that is actually present in the storage.
+
+    Args:
+      names: media file names to check.
+
+    Returns:
+      The names that are present in the storage.
+    """
 
   @abc.abstractmethod
   def get_sha1_for_many(self, names: list[str]) -> dict[str, str | None]:

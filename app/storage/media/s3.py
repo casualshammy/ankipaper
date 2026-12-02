@@ -5,12 +5,13 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError
 
 from app.config import Settings
 from app.storage.media.base import (
@@ -23,6 +24,7 @@ from app.toolkit.account_toolkit import get_account_logger
 
 if TYPE_CHECKING:
   from types_boto3_s3 import S3Client
+  from types_boto3_s3.type_defs import ListObjectsV2OutputTypeDef
 
 #: Prefix of every object key written by the application. Part of the
 #: storage signature — see ``app/storage/media/migration.py``.
@@ -30,6 +32,8 @@ KEY_PREFIX = "accounts"
 
 #: Max keys per ``delete_objects`` request (S3 limit).
 _DELETE_CHUNK = 1000
+#: Max keys per ``list_objects_v2`` request (S3 limit).
+_LIST_CHUNK = 1000
 
 _CLIENT: S3Client | None = None
 _CLIENT_LOCK = threading.Lock()
@@ -151,8 +155,16 @@ class S3MediaStore(MediaStore):
       raise MediaStoreError(f"Failed to delete media file {name!r}: {exc}") from exc
 
 
-  def delete_many(self, names: Sequence[str]) -> dict[str, bool]:
-    """Deletes several objects with as few requests as possible."""
+  def delete_many(
+      self,
+      names: Sequence[str],
+    ) -> Iterable[dict[str, bool]]:
+    """Deletes several objects with as few requests as possible.
+
+    The returned iterator is lazy: the deletions start only when it is
+    consumed. One mapping is yielded per deleted chunk of objects; the
+    names rejected as unsafe are reported first.
+    """
 
     safe: list[str] = []
     unsafe: set[str] = set()
@@ -162,6 +174,9 @@ class S3MediaStore(MediaStore):
       else:
         unsafe.add(name)
         self._logger.warning("Skipping media deletion with unsafe filename: %r", name)
+
+    if unsafe:
+      yield {name: False for name in unsafe}
 
     client = _get_s3_client(self._settings)
     for start in range(0, len(safe), _DELETE_CHUNK):
@@ -185,9 +200,56 @@ class S3MediaStore(MediaStore):
           f"{first.get('Code', 'unknown')}"
         )
 
-    result = dict[str, bool]()
-    for name in names:
-      result[name] = name not in unsafe
+      yield {name: True for name in chunk}
+
+
+  def filter_existing(self, names: Sequence[str]) -> set[str]:
+    """Returns the subset of ``names`` present in the bucket.
+
+    Args:
+      names: list of media file names.
+
+    Returns:
+      The names that exist in the bucket.
+
+    Raises:
+      MediaStoreError: if the bucket could not be listed — in particular
+        when the credentials lack the ``s3:ListBucket`` permission.
+    """
+
+    result: set[str] = set()
+    if not names:
+      return result
+
+    name_set = set(names)
+    client = _get_s3_client(self._settings)
+    prefix = f"{KEY_PREFIX}/{self._account_id}/"
+    continuation: str | None = None
+
+    while True:
+      request: dict[str, Any] = {
+        "Bucket": self.bucket,
+        "Prefix": prefix,
+        "MaxKeys": _LIST_CHUNK,
+      }
+      if continuation:
+        request["ContinuationToken"] = continuation
+
+      response = self._list_page(client, request)
+
+      for entry in response.get("Contents") or []:
+        key = entry.get("Key") or ""
+        if key.startswith(prefix):
+          key_filename = key[len(prefix):]
+          if key_filename in name_set:
+            result.add(key_filename)
+
+      if not response.get("IsTruncated"):
+        break
+
+      continuation = response.get("NextContinuationToken")
+      if not continuation:
+        break
 
     return result
 
@@ -247,3 +309,29 @@ class S3MediaStore(MediaStore):
 
     sha1 = (response.get("Metadata") or {}).get("sha1")
     return str(sha1) if sha1 else None
+
+
+  def _list_page(self, client: S3Client, request: dict[str, Any]) -> ListObjectsV2OutputTypeDef:
+    """Runs one ``list_objects_v2`` request and returns its raw response.
+
+    Raises:
+      MediaStoreError: if the request failed; an ``AccessDenied`` answer is
+        reported with the permission that is missing.
+    """
+
+    try:
+      return client.list_objects_v2(**request)
+    except ClientError as exc:
+      code = str((exc.response or {}).get("Error", {}).get("Code", ""))
+      if code in ("AccessDenied", "403"):
+        raise MediaStoreError(
+          f"s3:ListBucket permission is required to apply media deletions "
+          f"on bucket {self.bucket} (got {code})"
+        ) from exc
+      raise MediaStoreError(
+        f"Failed to list media files in bucket {self.bucket}: {exc}"
+      ) from exc
+    except Exception as exc:
+      raise MediaStoreError(
+        f"Failed to list media files in bucket {self.bucket}: {exc}"
+      ) from exc
