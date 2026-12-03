@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
+import time
 from collections.abc import Iterable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
@@ -38,7 +39,58 @@ _LIST_CHUNK = 1000
 _CLIENT: S3Client | None = None
 _CLIENT_LOCK = threading.Lock()
 
+#: Cache of presigned media URLs: key -> (url, expires_at).
+_URL_CACHE: dict[str, tuple[str, float]] = {}
+
+#: Upper bound for the number of cached URLs (memory guard).
+_URL_CACHE_MAX_ENTRIES = 10*1024
+
+_URL_CACHE_LOCK = threading.Lock()
+
 _executor_many_hash = ThreadPoolExecutor(max_workers=8, thread_name_prefix="s3-hash-lookup")
+
+
+def _evict_oldest_urls() -> None:
+  """Drops the oldest cached URLs so that the cache stays bounded.
+
+  Must be called with ``_URL_CACHE_LOCK`` held.
+  """
+
+  overflow = len(_URL_CACHE) - _URL_CACHE_MAX_ENTRIES + 1
+  if overflow <= 0:
+    return
+
+  sorted_keys = sorted(_URL_CACHE.items(), key=lambda kv: kv[1][1])
+  for key, _ in sorted_keys[:overflow]:
+    _URL_CACHE.pop(key, None)
+
+
+def _set_url_cache(
+    cache_key: str, 
+    url: str, 
+    ttl: float) -> None:
+  """Sets a URL in the cache, evicting old entries if necessary.
+
+  Must be called with ``_URL_CACHE_LOCK`` held.
+  """
+
+  now = time.time()
+  margin = min(60, max(1, ttl // 10))
+  expires_at = now + ttl - margin
+
+  with _URL_CACHE_LOCK:
+    if len(_URL_CACHE) >= _URL_CACHE_MAX_ENTRIES:
+      _evict_oldest_urls()
+
+    _URL_CACHE[cache_key] = (url, expires_at)
+
+
+def _invalidate_url_cache(bucket: str, account_id: str, name: str) -> None:
+  """Invalidates the cached URL for the given media file."""
+
+  cache_key = f"{bucket}/{account_id}/{name}"
+  with _URL_CACHE_LOCK:
+    _URL_CACHE.pop(cache_key, None)
 
 
 def _get_s3_client(settings: Settings) -> S3Client:
@@ -126,6 +178,9 @@ class S3MediaStore(MediaStore):
         CacheControl=f"private, max-age={self._settings.s3_url_ttl_seconds}",
         Metadata={"sha1": sha1_digest},
       )
+
+      _invalidate_url_cache(self.bucket, self._account_id, name)
+
       return True
     except Exception as exc:
       self._logger.error(f"Failed to upload media file {name}: {exc}")
@@ -149,6 +204,9 @@ class S3MediaStore(MediaStore):
 
     try:
       _get_s3_client(self._settings).delete_object(Bucket=self.bucket, Key=self.key_for(name))
+
+      _invalidate_url_cache(self.bucket, self._account_id, name)
+
       return True
     except Exception as exc:
       self._logger.error(f"Failed to delete media file {name}: {exc}")
@@ -189,6 +247,9 @@ class S3MediaStore(MediaStore):
             "Quiet": True,
           },
         )
+
+        for name in chunk:
+          _invalidate_url_cache(self.bucket, self._account_id, name)
       except Exception as exc:
         raise MediaStoreError(f"Failed to delete media files: {exc}") from exc
 
@@ -286,13 +347,32 @@ class S3MediaStore(MediaStore):
     The URL is valid for ``ANKIPAPER_S3_URL_TTL_SECONDS`` seconds.
     Signing is a local operation — no request is made to the object
     storage.
+
+    The same object gets the same URL until the signed URL approaches
+    its expiry (see ``_URL_CACHE``): browsers key their cache by URL,
+    so a stable URL lets the browser reuse the already downloaded file
+    instead of fetching it again for every card.
     """
 
-    return _get_s3_client(self._settings).generate_presigned_url(
+    cache_key = f"{self.bucket}/{self._account_id}/{name}"
+    now = time.time()
+
+    with _URL_CACHE_LOCK:
+      cached = _URL_CACHE.get(cache_key)
+      if cached is not None:
+        url, expires_at = cached
+        if now < expires_at:
+          return url
+
+    url = _get_s3_client(self._settings).generate_presigned_url(
       "get_object",
       Params={"Bucket": self.bucket, "Key": self.key_for(name)},
       ExpiresIn=self._settings.s3_url_ttl_seconds,
     )
+
+    _set_url_cache(cache_key, url, self._settings.s3_url_ttl_seconds)
+
+    return url
 
   def get_sha1_for_many(self, names: list[str]) -> dict[str, str | None]:
     """Returns the SHA1 hash for each of the given media file names.

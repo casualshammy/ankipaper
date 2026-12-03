@@ -65,6 +65,9 @@ The application image serves HTTP on port `8000`. TLS is expected to be terminat
 Clone repository. Then from the repository root:
 
 ```bash
+mkdir -p .data .redis
+sudo chown -R 1000:1000 .data   # application container user; step is only needed on native Linux hosts
+sudo chown -R 999:999 .redis    # redis container user; step is only needed on native Linux hosts
 cp deploy/.env.example .env && cp deploy/docker-compose.yml docker-compose.yml
 docker compose up
 ```
