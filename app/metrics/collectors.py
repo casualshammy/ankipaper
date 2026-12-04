@@ -11,6 +11,7 @@ from prometheus_client.core import GaugeMetricFamily
 from prometheus_client.registry import Collector
 
 from app.storage import get_account_store
+from app.storage.media.s3_url_cache import get_s3_url_cache_size
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,15 @@ class AnkiPaperCollector(Collector):
         ram_usage = psutil.virtual_memory().percent
         metric_ram_usage.add_metric([], ram_usage)
         yield metric_ram_usage
+
+        cache_stats = get_s3_url_cache_size()
+        metric_s3_url_cache_size = GaugeMetricFamily(
+            "ankipaper_s3_url_cache_size",
+            "Number of entries in the S3 URL cache.",
+        )
+        metric_s3_url_cache_size.add_metric(["total"], cache_stats.total)
+        metric_s3_url_cache_size.add_metric(["expired"], cache_stats.expired)
+        yield metric_s3_url_cache_size
 
     @staticmethod
     @lru_cache(maxsize=1) 

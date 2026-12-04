@@ -22,6 +22,8 @@ _CONTENT_TYPES: dict[str, str] = {
   ".woff2": "font/woff2",
   ".css": "text/css",
 }
+for ext, mime in _CONTENT_TYPES.items():
+  mimetypes.add_type(mime, ext)
 
 #: Fallback content type for unknown extensions.
 _DEFAULT_CONTENT_TYPE = "application/octet-stream"
@@ -80,11 +82,6 @@ def is_safe_media_name(name: str) -> bool:
 
 def content_type_for(name: str) -> str:
   """Returns the content type to serve the media file ``name`` with."""
-
-  suffix = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
-  explicit = _CONTENT_TYPES.get(suffix)
-  if explicit is not None:
-    return explicit
   
   guessed, _ = mimetypes.guess_type(name)
   return guessed or _DEFAULT_CONTENT_TYPE
