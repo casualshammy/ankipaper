@@ -59,13 +59,18 @@ class AnkiPaperCollector(Collector):
         yield metric_ram_usage
 
         cache_stats = get_s3_url_cache_size()
-        metric_s3_url_cache_size = GaugeMetricFamily(
-            "ankipaper_s3_url_cache_size",
+        metric_s3_url_cache_total = GaugeMetricFamily(
+            "ankipaper_s3_url_cache_total",
             "Number of entries in the S3 URL cache.",
         )
-        metric_s3_url_cache_size.add_metric(["total"], cache_stats.total)
-        metric_s3_url_cache_size.add_metric(["expired"], cache_stats.expired)
-        yield metric_s3_url_cache_size
+        metric_s3_url_cache_expired = GaugeMetricFamily(
+            "ankipaper_s3_url_cache_expired",
+            "Number of expired entries in the S3 URL cache.",
+        )
+        metric_s3_url_cache_total.add_metric([], cache_stats.total)
+        metric_s3_url_cache_expired.add_metric([], cache_stats.expired)
+        yield metric_s3_url_cache_total
+        yield metric_s3_url_cache_expired
 
     @staticmethod
     @lru_cache(maxsize=1) 
