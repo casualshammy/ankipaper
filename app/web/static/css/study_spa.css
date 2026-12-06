@@ -1,3 +1,12 @@
+/* Busy state for action buttons: gray text + dashed border. */
+.btn.is-busy,
+.flag-btn.is-busy {
+  background: #ffffff;
+  color: #555555;
+  border: 2px dashed #888888;
+}
+
+/* Reschedule block on the back page. */
 #secondary-actions.secondary-back,
 #secondary-actions.secondary-back .actions-row:last-child {
   padding-bottom: 0;
