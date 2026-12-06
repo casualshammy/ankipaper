@@ -15,7 +15,7 @@ export function attachEvents(ctx: SpaCtx, actions: SpaActions): void {
       if (btn) {
         ev.preventDefault();
         const rate = Number(btn.getAttribute('data-rate'));
-        actions.withBusy(() => actions.onAnswer(rate));
+        actions.withBusy(() => actions.onAnswer(rate), btn);
         return;
       }
     }
@@ -24,12 +24,12 @@ export function attachEvents(ctx: SpaCtx, actions: SpaActions): void {
     const a = btn2.getAttribute('data-action');
     if (a === 'cancel-delete') {
       if (ctx.busy) return;
-      actions.withBusy(actions.onCancelDelete);
+      actions.withBusy(actions.onCancelDelete, btn2);
       return;
     }
     if (a === 'confirm-delete') {
       if (ctx.busy) return;
-      actions.withBusy(actions.onDeleteConfirm);
+      actions.withBusy(actions.onDeleteConfirm, btn2);
       return;
     }
     if (ctx.busy) return;
@@ -54,6 +54,6 @@ export function attachEvents(ctx: SpaCtx, actions: SpaActions): void {
           return actions.onEmpty();
       }
       return;
-    });
+    }, btn2);
   });
 }

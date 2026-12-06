@@ -228,7 +228,8 @@ app/
 │   ├── static/
 │   │   ├── css/eink.css
 │   │   ├── css/decks.css       # дерево колод: скрытые строки + треугольник
-│   │   ├── css/reschedule.css  # блок «Reschedule» на back-странице, раздел 29
+│   │   ├── css/study_spa.css   # стили ревью-SPA: busy-состояние кнопок (is-busy)
+│   │                          #   + блок «Reschedule», раздел 29
 │   │   └── js/
 │   │       ├── study_spa.js   # emitted IIFE bundle (esbuild, не править руками)
 │   │       ├── study_spa/     # TypeScript source modules (8 файлов, см. раздел 23)
@@ -1144,9 +1145,16 @@ DTO лежат в `app/web/req_types/study_dto.py` (Pydantic `BaseModel`
 - `data-rate` на кнопках `answer` несёт `1..4`.
 - `data-days` на кнопках `reschedule` несёт интервал в днях (7/30/60).
 
-- `withBusy(fn)` — re-entrancy guard: если `ctx.busy`, вызов
+- `withBusy(fn, busyEl?)` — re-entrancy guard: если `ctx.busy`, вызов
   игнорируется. `ctx.busy` снимается даже при ошибке (через
-  `.then(..., e => { ctx.busy = false; throw e; })`).
+  `.then(..., e => { ctx.busy = false; throw e; })`). `busyEl` —
+  кликнутая кнопка: `withBusy` ставит/снимает на ней класс `is-busy`
+  и `aria-busy` (визуальный busy-сигнал, см. ниже).
+- **Busy-состояние кнопок.** Кликнутая action-кнопка на время запроса
+  получает класс `is-busy` (серый пунктир: `study_spa.css`, отдельно от
+  `eink.css` — тот на лимите 500 строк). Специфичность двух классов
+  перебивает `.btn-primary`/`.flag-btn-on`, инверсия снимается до
+  ответа сервера. Без анимаций — e-ink.
 
 ### Optimistic mark/flag
 
@@ -1935,8 +1943,9 @@ Body:    card_id=<int>&days=<7|30|60>
 - Константа `RESCHEDULE_DAYS` в `_render.ts` должна совпадать с
   `RESCHEDULE_DAYS` в `app/domain/reschedule.py` — рассинхрон даёт 400
   на клиенте.
-- CSS — `app/web/static/css/reschedule.css` (не `eink.css`: он ровно
-  500 строк, лимит из §2). Зазор 6–10 px между блоком и кнопкой выше
+- CSS — `app/web/static/css/study_spa.css` (не `eink.css`: он ровно
+  500 строк, лимит из §2; там же живут busy-стили кнопок, см. §23).
+  Зазор 6–10 px между блоком и кнопкой выше
   задаёт сам блок (`margin: 8px 0 16px 0`), а последняя строка
   `#secondary-actions` на back-фазе обнуляет `margin-bottom` и
   `padding-bottom` (без `:has()` — Kindle WebKit 1.x его не

@@ -37,6 +37,50 @@ describe('createActions', () => {
       await actions.withBusy(fn);
       expect(fn).not.toHaveBeenCalled();
     });
+
+    it('adds is-busy and aria-busy to the button while fn runs and removes them after', async () => {
+      const { actions } = makeActionDeps();
+      const btn = document.createElement('button');
+      let resolveFn: (() => void) | null = null;
+      const fn = () => new Promise<void>((r) => { resolveFn = r; });
+
+      const p = actions.withBusy(fn, btn);
+      expect(btn.className).toBe('is-busy');
+      expect(btn.getAttribute('aria-busy')).toBe('true');
+
+      // One microtask tick: fn starts and captures its resolver.
+      await Promise.resolve();
+      expect(btn.className).toBe('is-busy');
+      expect(resolveFn).not.toBeNull();
+      resolveFn!();
+
+      await p;
+      expect(btn.className).toBe('');
+      expect(btn.hasAttribute('aria-busy')).toBe(false);
+    });
+
+    it('removes is-busy and aria-busy even if fn rejects', async () => {
+      const { actions } = makeActionDeps();
+      const btn = document.createElement('button');
+      const fn = vi.fn(() => Promise.reject(new Error('boom')));
+
+      await expect(actions.withBusy(fn, btn)).rejects.toThrow('boom');
+      expect(btn.className).toBe('');
+      expect(btn.hasAttribute('aria-busy')).toBe(false);
+    });
+
+    it('does not touch the button when busy is already set', async () => {
+      const { ctx, actions } = makeActionDeps();
+      ctx.busy = true;
+      const btn = document.createElement('button');
+      const fn = vi.fn(() => Promise.resolve());
+
+      await actions.withBusy(fn, btn);
+
+      expect(fn).not.toHaveBeenCalled();
+      expect(btn.className).toBe('');
+      expect(btn.hasAttribute('aria-busy')).toBe(false);
+    });
   });
 
   describe('onMark', () => {

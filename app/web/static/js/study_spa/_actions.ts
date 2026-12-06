@@ -24,7 +24,7 @@ type ShowErrorFn = (msg: string) => void;
 type ErrorMessageFn = (e: StudyApiError) => string | null;
 
 export interface SpaActions {
-  withBusy: (fn: () => void | Promise<unknown>) => Promise<void>;
+  withBusy: (fn: () => void | Promise<unknown>, busyEl?: Element) => Promise<void>;
   onReveal: () => Promise<void>;
   onAnswer: (rate: number) => Promise<void>;
   onReschedule: (days: number) => Promise<void>;
@@ -48,17 +48,31 @@ export function createActions(
   showErrorFn: ShowErrorFn = (m) => showError(ctx.root, m),
   errorMessageFn: ErrorMessageFn = errorMessage,
 ): SpaActions {
-  function withBusy(fn: () => void | Promise<unknown>): Promise<void> {
+  function setBusyEl(busyEl: Element | undefined, on: boolean): void {
+    if (!busyEl) return;
+    if (on) {
+      busyEl.classList.add('is-busy');
+      busyEl.setAttribute('aria-busy', 'true');
+    } else {
+      busyEl.classList.remove('is-busy');
+      busyEl.removeAttribute('aria-busy');
+    }
+  }
+
+  function withBusy(fn: () => void | Promise<unknown>, busyEl?: Element): Promise<void> {
     if (ctx.busy) return Promise.resolve();
     ctx.busy = true;
+    setBusyEl(busyEl, true);
     return Promise.resolve()
       .then(fn)
       .then(
         () => {
           ctx.busy = false;
+          setBusyEl(busyEl, false);
         },
         (e) => {
           ctx.busy = false;
+          setBusyEl(busyEl, false);
           throw e;
         },
       );
