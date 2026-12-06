@@ -79,17 +79,29 @@ export function createActions(
   }
 
   /**
-   * Read the "type in the answer" input of the card (Anki's
-   * ``{{type:Field}}`` placeholder renders it server-side).
+   * Find the "type in the answer" input of the card.
+   * @returns The input element, or null when the card has no such box.
+   */
+  function findTypeInput(): HTMLInputElement | null {
+    return ctx.root.querySelector<HTMLInputElement>('input[name="typed_answer"]');
+  }
+
+  /**
+   * Read the "type in the answer" input of the card.
    * @returns The typed text, or an empty string when the card has no such box.
    */
   function typedAnswer(): string {
-    const input = ctx.root.querySelector<HTMLInputElement>('input[name="typed_answer"]');
+    const input = findTypeInput();
     return input && input.value ? input.value : '';
   }
 
   function onReveal(): Promise<void> {
     if (!ctx.state || !ctx.state.card) return Promise.resolve();
+    if (!findTypeInput()) {
+      ctx.state.phase = 'back';
+      render(ctx.state);
+      return Promise.resolve();
+    }
     const card = ctx.state.card;
     const body = new FormData();
     body.append('card_id', String(card.card_id));

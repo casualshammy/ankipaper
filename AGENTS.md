@@ -486,6 +486,13 @@ zip-header'а.
 кладёт их в `StudyCardPayload.intervals` JSON-ответа. Скрытых полей
 формы больше нет — legacy full-page-флоу удалён.
 
+**Локальный reveal.** Front-payload уже несёт `answer_html`, поэтому
+«Show answer» для карточек **без** `input[name="typed_answer"]` в DOM
+раскрывается локально: `ctx.state.phase = 'back'` + полный re-render
+(`onReveal` в `_actions.ts`), без POST. `POST /reveal` и отдельный
+`get_card_intervals` в `_build_back_payload` остаются только для
+`{{type:...}}`-карточек — их back строится на сервере (`compare_answer`).
+
 `CardView.css_class` возвращает CSS-класс типа карточки; в SPA-рендере
 он используется для подсветки текущего chip в remaining-баре
 (`chip-current` / `chip-empty` в `_render.ts`).
@@ -1166,6 +1173,8 @@ DTO лежат в `app/web/req_types/study_dto.py` (Pydantic `BaseModel`
   `clear(root) + appendChild(...)`. Намеренно: освобождает DOM-узлы
   для GC Kindle WebKit 1.x (его проблема — утечка памяти при
   частичных апдейтах). `render(p)` — единственная точка входа.
+  Локальный reveal (`onReveal` для карточек без type-box) — тоже
+  `phase`-flip + полный re-render, не частичный апдейт DOM.
 - `history.replaceState` (не `pushState`) — F5 возвращает к
   `/state` → `get_next_card`. URL не засоряется.
 - Sync-индикатор `●` живёт **вне** `#study-root` (в `base.html`),
