@@ -268,6 +268,10 @@ describe('createActions', () => {
       const { ctx, api, actions, render } = makeActionDeps();
       const card = makeCard({ card_id: 17 });
       ctx.state = makeState({ card });
+      // A type-in-the-answer card renders the input server-side.
+      const input = document.createElement('input');
+      input.setAttribute('name', 'typed_answer');
+      ctx.root.appendChild(input);
       api.mockResolvedValueOnce(makeState({ phase: 'back' }));
       await actions.onReveal();
       const body = api.mock.calls[0][2] as FormData;
@@ -290,15 +294,15 @@ describe('createActions', () => {
       expect(body.get('typed_answer')).toBe('esker ridge');
     });
 
-    it('sends an empty typed answer when the card has no type-in box', async () => {
-      const { ctx, api, actions } = makeActionDeps();
+    it('reveals locally when the card has no type-in box (no POST, phase flip, re-render)', async () => {
+      const { ctx, api, actions, render } = makeActionDeps();
       ctx.state = makeState({ card: makeCard({ card_id: 17 }) });
-      api.mockResolvedValueOnce(makeState({ phase: 'back' }));
 
       await actions.onReveal();
 
-      const body = api.mock.calls[0][2] as FormData;
-      expect(body.get('typed_answer')).toBe('');
+      expect(api).not.toHaveBeenCalled();
+      expect(ctx.state.phase).toBe('back');
+      expect(render).toHaveBeenCalledWith(ctx.state);
     });
 
     it('no-ops when there is no current card', async () => {
