@@ -1,0 +1,64 @@
+/* AnkiPaper — press-state suppression for e-ink screens (issue #15).
+   Loaded from base.html right after eink.css and before the
+   page-specific stylesheets, so page rules (e.g. .btn.is-busy in
+   study_spa.css) keep winning equal-specificity ties. */
+
+/* Symptom: on Kindle every action button "flickered" on tap, inverting
+   its colour 2-3 times. Cause: WebKit's touch feedback repaints the
+   button several times per tap — the tap-highlight overlay is drawn on
+   finger-down and cleared on finger-up, and the engine paints its
+   native :active widget look on press. On an LCD those repaints
+   collapse into a single 16 ms frame and stay invisible; on e-ink each
+   repaint is a slow, visible flash, so the button appears to flicker
+   and the input feels delayed.
+   Fix, three layers — none of them changes the resting rendering:
+   1. Zero the (inherited) tap-highlight colour: no overlay is drawn.
+   2. appearance: none on the real <button> elements: the engine can no
+      longer paint its native pressed-state widget look. Every button is
+      already fully styled by eink.css/decks.css (background, border,
+      padding, font), so the only visible delta is square corners —
+      which is the intended e-ink design (no border-radius).
+   3. Pin :active colours to the resting colours of every button
+      variant, so even a synthesised :active style computes to the same
+      pixels as rest and triggers no repaint.
+   NOTE: when adding a NEW button variant, add its :active pin here,
+   otherwise the flicker returns for that button. */
+
+html,
+button,
+a,
+input {
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+}
+
+button,
+.btn,
+.flag-btn,
+.deck-toggle {
+  -webkit-appearance: none;
+  appearance: none;
+  /* Buttons center their label via the native theme; keep it explicit
+     once the theme is switched off. */
+  text-align: center;
+}
+
+/* White resting state: .btn, .flag-btn. */
+.btn:active,
+.flag-btn:active {
+  background: #ffffff;
+  color: #000000;
+}
+
+/* Inverted resting state: .btn-primary, .flag-btn-on. These must come
+   after the white pins above: equal specificity, later rule wins. */
+.btn-primary:active,
+.flag-btn-on:active {
+  background: #000000;
+  color: #ffffff;
+}
+
+/* The deck-tree triangle is a bare button with a transparent rest
+   state — its pressed state must stay transparent too. */
+.deck-toggle:active {
+  background: transparent;
+}
