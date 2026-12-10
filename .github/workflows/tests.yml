@@ -21,6 +21,6 @@ jobs:
         with:
           python-version: '3.11'
       - run: npm ci
-      - run: pip install --upgrade pip && pip install .
+      - run: pip install --upgrade pip && pip install ".[dev]"
       - run: npm run type-check
       - run: npm run test
