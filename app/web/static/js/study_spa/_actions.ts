@@ -222,15 +222,10 @@ export function createActions(
   }
 
   function onRebuild(): Promise<void> {
-    return api<StudyOkResponse>('POST', ctx.base + '/rebuild', null).then(
-      (r) => {
-        location.assign('/?rebuild_ok=' + r.count);
-      },
-      (e) => {
-        const msg = errorMessageFn(e);
-        showErrorFn(msg || 'rebuild failed');
-      },
-    );
+    return api<StudyState>('POST', ctx.base + '/rebuild', null).then(render, (e) => {
+      const msg = errorMessageFn(e);
+      showErrorFn(msg || 'rebuild failed');
+    });
   }
 
   function onEmpty(): Promise<void> {

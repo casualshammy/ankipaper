@@ -27,9 +27,6 @@
   {% if sync_error %}
     <p class="error">Sync error: {{ sync_error }}</p>
   {% endif %}
-  {% if rebuild_ok is not none %}
-    <p class="notice">Rebuilt. {{ rebuild_ok }} card(s) in deck.</p>
-  {% endif %}
   {% if empty_ok is not none %}
     <p class="notice">Deck emptied. {{ empty_ok }} card(s) returned to their home decks.</p>
   {% endif %}

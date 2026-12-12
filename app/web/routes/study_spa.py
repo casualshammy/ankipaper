@@ -287,7 +287,9 @@ async def study_spa_rebuild_post(
     return _bad_request(str(exc))
   
   logger.info("study_spa_rebuild: deck_id=%s count=%s", deck_id, count)
-  return JSONResponse({"ok": True, "count": count})
+  store = get_media_store(get_settings(), account.id)
+  payload = await _build_front_payload(account, deck_id, "", logger, store)
+  return JSONResponse(payload.model_dump())
 
 
 @router.post("/deck/{deck_id}/empty", response_model=None)

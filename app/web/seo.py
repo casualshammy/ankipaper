@@ -46,7 +46,7 @@ def canonical_url(request: Request) -> str:
     The query string is intentionally stripped — canonical URLs identify
     the resource, not the per-request state. Authenticated routes are
     ``noindex``d in the templates, so the loss of e.g.
-    ``?rebuild_ok=...`` signals does not affect SEO.
+    ``?empty_ok=...`` signals does not affect SEO.
     """
 
     settings = get_settings()

@@ -7,8 +7,6 @@ from prometheus_client import Counter, Histogram
 # Latency buckets cover the full range from a cached static asset to
 # a full sync. Anything slower than 10 s lands in the implicit +Inf bucket.
 _LATENCY_BUCKETS = (
-  0.005,
-  0.01,
   0.025,
   0.05,
   0.1,
