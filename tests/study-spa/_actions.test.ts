@@ -402,13 +402,14 @@ describe('createActions', () => {
       });
     });
 
-    it('onRebuild redirects to /?rebuild_ok=<count> on success', async () => {
-      const { api, actions } = makeActionDeps();
-      api.mockResolvedValueOnce({ ok: true, count: 5 });
+    it('onRebuild re-renders the returned state without navigating', async () => {
+      const { api, actions, render } = makeActionDeps();
+      const newState = makeState({ phase: 'front' });
+      api.mockResolvedValueOnce(newState);
       await actions.onRebuild();
-      expect((globalThis.location as unknown as { assign: ReturnType<typeof vi.fn> }).assign).toHaveBeenCalledWith(
-        '/?rebuild_ok=5',
-      );
+      expect(api).toHaveBeenCalledWith('POST', '/deck/42/rebuild', null);
+      expect(render).toHaveBeenCalledWith(newState);
+      expect((globalThis.location as unknown as { assign: ReturnType<typeof vi.fn> }).assign).not.toHaveBeenCalled();
     });
 
     it('onRebuild shows error on failure', async () => {

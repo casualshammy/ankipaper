@@ -27,7 +27,6 @@ async def home(
     request: Request,
     sync_ok: str | None = None,
     sync_error: str | None = None,
-    rebuild_ok: int | None = None,
     empty_ok: int | None = None,
     account: Account | None = Depends(get_current_account_optional),
 ) -> HTMLResponse:
@@ -54,7 +53,6 @@ async def home(
             "has_collection": has_collection,
             "sync_ok": sync_ok,
             "sync_error": sync_error,
-            "rebuild_ok": rebuild_ok,
             "empty_ok": empty_ok,
             "bundle_v": __version__,
         },

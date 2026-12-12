@@ -924,9 +924,11 @@ filtered-колода на устройстве может оказаться п
 
 `POST /deck/{deck_id}/rebuild` (`app/web/routes/study_spa.py`) вызывает
 `scheduler.rebuild_filtered_deck(col, deck_id)`, который дёргает
-`col._backend.rebuild_filtered_deck(int(deck_id))` (Rust-бэкенд) и
-возвращает количество карточек после rebuild в JSON
-(`{"ok": true, "count": N}`). Аналогично `POST /deck/{deck_id}/empty`.
+`col._backend.rebuild_filtered_deck(int(deck_id))` (Rust-бэкенд). После
+успеха эндпоинт возвращает front-payload `StudyStatePayload` (следующая
+карточка или done), как `POST /deck/{deck_id}/answer`; количество
+пересобранных карточек остаётся только в логе. `POST /deck/{deck_id}/empty`
+по-прежнему возвращает `{"ok": true, "count": N}`.
 
 ### UI
 
@@ -934,9 +936,10 @@ filtered-колода на устройстве может оказаться п
   filtered-деков (`col.decks.is_filtered(deck_id)`).
 - SPA рендерит для filtered-колод кнопки **Rebuild deck** / **Empty deck**
   (`deckActionsRow` в `_render.ts`, data-action `rebuild`/`empty`).
-- После успеха SPA-клиент уходит на `/?rebuild_ok=<count>` /
-  `/?empty_ok=<count>` (notice на `home.html`); при ошибке — сообщение
-  на месте, без ухода со страницы. Error-параметров
+- После успеха rebuild SPA рендерит полученный front-payload и сразу
+  начинает ревью пересобранной колоды, не уходя на список колод. Empty
+  deck по-прежнему ведёт на `/?empty_ok=<count>` (notice на `home.html`);
+  при ошибке — сообщение на месте, без ухода со страницы. Error-параметров
   (`/?rebuild_error=…`) больше не существует.
 
 ## 19. Что НЕ делать (дополнения к разделу 15)

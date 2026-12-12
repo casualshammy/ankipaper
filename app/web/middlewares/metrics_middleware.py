@@ -53,7 +53,9 @@ class MetricsMiddleware(BaseHTTPMiddleware):
     response = await call_next(request)
 
     route = self._get_route_label(request)
-    HTTP_REQUEST_DURATION.labels(route=route).observe(time.monotonic() - start)
+    HTTP_REQUEST_DURATION.labels(
+      route=route
+    ).observe(time.monotonic() - start)
     HTTP_REQUESTS.labels(
       method=method,
       route=route,
