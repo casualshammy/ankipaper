@@ -48,8 +48,8 @@
   <p class="muted">
     By signing in you accept that your AnkiWeb credentials and deck contents
     pass through this server. Self-host if that is not acceptable for your
-    threat model — see the
-    <a href="/static/privacy_policy.html?v={{ version }}">privacy policy</a>.
+    threat model{% if privacy_policy_url %} — see the
+    <a href="{{ privacy_policy_url }}">privacy policy</a>{% endif %}.
   </p>
 
   <p class="muted">

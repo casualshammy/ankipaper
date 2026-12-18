@@ -45,8 +45,8 @@
   <footer class="footer">
     {% block footer %}
       <span><a href="https://github.com/casualshammy/ankipaper">GitHub</a></span>
-      {% if show_privacy_policy %}
-        <span>| <a href="/static/privacy_policy.html?v={{ version }}">Privacy Policy</a></span>
+      {% if privacy_policy_url %}
+        <span>| <a href="{{ privacy_policy_url }}">Privacy Policy</a></span>
       {% endif %}
       {% if contacts_email %}
         <span>| <a href="mailto:{{ contacts_email }}">Contact Us</a></span>
