@@ -35,9 +35,8 @@ async def robots_txt(request: Request) -> PlainTextResponse:
     """Returns the robots policy.
 
     Allows crawlers to discover the landing page, ``/login``, and the
-    static folder (privacy policy, favicon, OG image). Disallows every
-    per-account and per-deck path so search engines never index user
-    data.
+    static folder (favicon, OG image). Disallows every per-account and
+    per-deck path so search engines never index user data.
     """
 
     base = resolve_origin(request, get_settings())
@@ -60,14 +59,16 @@ async def robots_txt(request: Request) -> PlainTextResponse:
 async def sitemap_xml(request: Request) -> Response:
     """Returns the XML sitemap listing the public, indexable URLs."""
 
-    base = resolve_origin(request, get_settings())
+    settings = get_settings()
+    base = resolve_origin(request, settings)
     today = date.today().isoformat()
 
     entries = [
         ("/", "weekly"),
         ("/login", "weekly"),
-        ("/static/privacy_policy.html", "monthly"),
     ]
+    if settings.privacy_policy_enabled:
+        entries.append(("/privacy-policy", "monthly"))
 
     parts = [
         '<?xml version="1.0" encoding="UTF-8"?>',

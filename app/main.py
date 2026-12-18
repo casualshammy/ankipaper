@@ -42,6 +42,15 @@ def _warn_about_settings(settings: Settings) -> None:
             settings.s3_endpoint,
         )
 
+    if settings.privacy_policy_enabled:
+        privacy_path = Path(settings.privacy_policy_path.strip())
+        if not privacy_path.is_file():
+            logger.warning(
+                "ANKIPAPER_PRIVACY_POLICY_PATH points to %r, which is not an "
+                "existing file — /privacy-policy will return 404.",
+                settings.privacy_policy_path,
+            )
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI application.
@@ -96,7 +105,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.templates.env.globals["version"] = __version__
     app.state.templates.env.globals["csrf_token"] = csrf_token_global
-    app.state.templates.env.globals["show_privacy_policy"] = settings.show_privacy_policy
+    app.state.templates.env.globals["privacy_policy_url"] = (
+      "/privacy-policy" if settings.privacy_policy_enabled else ""
+    )
     app.state.templates.env.globals["contacts_email"] = settings.contacts_email
 
     from app.toolkit import ANKIPAPER_DESCRIPTION, ANKIPAPER_NAME
@@ -111,6 +122,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.web.routes import auth as auth_routes
     from app.web.routes import media as media_routes
     from app.web.routes import metrics as metrics_router
+    from app.web.routes import privacy as privacy_routes
     from app.web.routes import seo as seo_routes
     from app.web.routes import static as static_routes
     from app.web.routes import study as study_routes
@@ -120,6 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_routes.router)
     app.include_router(media_routes.router)
     app.include_router(metrics_router.router)
+    app.include_router(privacy_routes.router)
     app.include_router(seo_routes.router)
     app.include_router(static_routes.router)
     app.include_router(sync_routes.router)

@@ -48,12 +48,11 @@ class Settings(BaseSettings):
     ),
   )
 
-  show_privacy_policy: bool = Field(
-    default=False,
+  privacy_policy_path: str = Field(
+    default="",
     description=(
-      "If true, footers show a link to "
-      "/static/privacy_policy.html. Off by default so self-hosted "
-      "deployments stay clean; enable on public deployments."
+      "Absolute path inside the container to an HTML privacy policy file "
+      "served at /privacy-policy. Empty disables the page and hides links."
     ),
   )
 
@@ -203,6 +202,12 @@ class Settings(BaseSettings):
       raise ValueError("S3 storage is enabled but the following settings are empty: " + joined)
 
     return self
+
+  @property
+  def privacy_policy_enabled(self) -> bool:
+    """True if a non-empty privacy policy path is configured."""
+
+    return bool(self.privacy_policy_path.strip())
 
   @property
   def s3_endpoint_is_secure(self) -> bool:
